@@ -15,6 +15,26 @@ This example project includes:
 
 ## Usage
 
+### Demo do RAM Evolution
+
+```sh
+npm run game
+npm run game:build
+npm run game:preview
+```
+
+`npm run game` inicia o Vite em `http://localhost:3000`. Defina `PORT` para usar outra porta,
+por exemplo `PORT=3100 npm run game`. A carteira, as salas e a economia da arena são simuladas.
+
+`npm run game:build` verifica os tipos do frontend e gera `dist/game`. `npm run game:preview`
+serve esse build localmente. `npm run build` compila os contratos com o Hardhat.
+
+Na hospedagem, use `dist/game` como raiz. Sirva os arquivos de `/assets/` diretamente e
+encaminhe as rotas da SPA a `index.html`, incluindo `/salas`, `/arena` e os links
+antigos `/index.html`, `/rooms.html` e `/arena.html`. Preserve a URL solicitada no
+fallback para que o roteador consiga ler a query.
+[React Router — hospedagem de SPA](https://reactrouter.com/how-to/spa#4-direct-all-urls-to-indexhtml).
+
 ### Running Tests
 
 To run all the tests in the project, execute the following command:

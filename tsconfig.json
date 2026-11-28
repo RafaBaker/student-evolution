@@ -7,5 +7,6 @@
     "outDir": "dist",
     "types": ["node"],
     "verbatimModuleSyntax": true
-  }
+  },
+  "exclude": ["game", "node_modules", "dist"]
 }

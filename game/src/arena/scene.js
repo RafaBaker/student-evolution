@@ -1,4 +1,7 @@
-import Phaser from "/node_modules/phaser/dist/phaser.esm.min.js";
+import Phaser from "phaser";
+import studentSprites from "../../assets/player-spritesheet-4dir.png";
+import internSprites from "../../assets/intern-spritesheet-4dir.png";
+import seniorSprites from "../../assets/senior-spritesheet-4dir.png";
 
 const CANVAS_SIZE = 600;
 const BORDER_THICKNESS = 24;
@@ -6,28 +9,53 @@ const ARENA_X = BORDER_THICKNESS;
 const ARENA_Y = BORDER_THICKNESS;
 const ARENA_SIZE = CANVAS_SIZE - BORDER_THICKNESS * 2;
 
-const PLAYER_SPRITE_KEY = "player";
-const PLAYER_SPRITESHEET_PATH = "./assets/player-spritesheet-4dir.png";
-const PLAYER_FRAME_WIDTH = 96;
-const PLAYER_FRAME_HEIGHT = 168;
-const PLAYER_SCALE = 0.5;
-const PLAYER_IDLE_FRAME = 0;
+const CHARACTER_FRAME_WIDTH = 96;
+const CHARACTER_FRAME_HEIGHT = 168;
+const CHARACTER_SCALE = 0.5;
+const CHARACTER_IDLE_FRAME = 0;
 
-const STUDENT_COST = 1;
 const STUDENT_EMISSION_INTERVAL_MS = 2 * 60 * 1000; // 2 minutos
-const EVOLVED_EMISSION_INTERVAL_MS = 1 * 60 * 1000; // 1 minuto
+const INTERN_EMISSION_INTERVAL_MS = 1 * 60 * 1000; // 1 minuto
+const SENIOR_EMISSION_INTERVAL_MS = 30 * 1000; // 30 segundos
 
-const EVOLVED_WIDTH = 56;
-const EVOLVED_HEIGHT = 52;
 const MERGE_DISTANCE = 56;
 const MIN_SPAWN_SPACING = 76;
 
 const TOKEN_SIZE = 24;
 const TOKEN_VALUE = 1;
-const TOKEN_SYMBOL = "RAM";
 const TOKEN_SPAWN_MIN_DISTANCE = 48;
 const TOKEN_SPAWN_MAX_DISTANCE = 76;
 const TOKEN_ARENA_PADDING = 8;
+
+const CHARACTER_TYPES = {
+  student: {
+    kind: "student",
+    spriteKey: "student",
+    spritesheetPath: studentSprites,
+    emissionIntervalMs: STUDENT_EMISSION_INTERVAL_MS,
+    nextKind: "intern",
+    evolveFloatingText: "Evoluiu! Estagiário (1 RAM/min)",
+    evolveFloatingColor: "#38bdf8",
+    evolveStatusMessage: "Dois Estudantes evoluíram para um Estagiário!",
+  },
+  intern: {
+    kind: "intern",
+    spriteKey: "intern",
+    spritesheetPath: internSprites,
+    emissionIntervalMs: INTERN_EMISSION_INTERVAL_MS,
+    nextKind: "senior",
+    evolveFloatingText: "Evoluiu! Sênior (1 RAM/30s)",
+    evolveFloatingColor: "#facc15",
+    evolveStatusMessage: "Dois Estagiários evoluíram para um Sênior!",
+  },
+  senior: {
+    kind: "senior",
+    spriteKey: "senior",
+    spritesheetPath: seniorSprites,
+    emissionIntervalMs: SENIOR_EMISSION_INTERVAL_MS,
+    nextKind: null,
+  },
+};
 
 const COLORS = {
   background: 0x0b1220,
@@ -37,76 +65,42 @@ const COLORS = {
   borderHit: 0x38bdf8,
   dragTint: 0xe0f2fe,
   mergeHighlightTint: 0xfca5a5,
-  evolvedFill: 0xef4444,
-  evolvedDragFill: 0xf87171,
-  evolvedStroke: 0xfecaca,
   tokenFill: 0xfacc15,
   tokenHover: 0xfde047,
   tokenStroke: 0xfef9c3,
 };
 
-function formatCountdown(ms) {
-  const totalSeconds = Math.max(0, Math.ceil(ms / 1000));
-  const minutes = Math.floor(totalSeconds / 60);
-  const seconds = totalSeconds % 60;
-  return `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
-}
-
 class SquareArenaScene extends Phaser.Scene {
-  constructor() {
+  constructor(callbacks) {
     super("SquareArenaScene");
     this.characters = [];
     this.tokens = new Set();
     this.walls = {};
     this.wallTimers = {};
     this.mergeTarget = null;
-    this.lastCountdownText = "";
-    this.hud = {};
-    this.wallet = {
-      balance: 0,
-      symbol: TOKEN_SYMBOL,
-    };
+    this.callbacks = callbacks;
+    this.lastCountdown = undefined;
   }
 
   preload() {
-    this.load.spritesheet(PLAYER_SPRITE_KEY, PLAYER_SPRITESHEET_PATH, {
-      frameWidth: PLAYER_FRAME_WIDTH,
-      frameHeight: PLAYER_FRAME_HEIGHT,
-    });
+    for (const characterType of Object.values(CHARACTER_TYPES)) {
+      this.load.spritesheet(characterType.spriteKey, characterType.spritesheetPath, {
+        frameWidth: CHARACTER_FRAME_WIDTH,
+        frameHeight: CHARACTER_FRAME_HEIGHT,
+      });
+    }
   }
 
   create() {
     this.input.topOnly = true;
 
-    this.bindHudElements();
-    this.bindShopEvents();
     this.drawArenaBackground();
     this.createSquareBorder();
-    this.createStudent(CANVAS_SIZE / 2, CANVAS_SIZE / 2, false);
+    this.createCharacter("student", CANVAS_SIZE / 2, CANVAS_SIZE / 2, false);
     this.configureDragControls();
-    this.updateHud();
-  }
-
-  bindHudElements() {
-    this.hud = {
-      walletBalance: document.getElementById("wallet-balance"),
-      tokenCountdown: document.getElementById("token-countdown"),
-      arenaTokens: document.getElementById("arena-tokens"),
-      studentCount: document.getElementById("student-count"),
-      evolvedCount: document.getElementById("evolved-count"),
-      buyStudentBtn: document.getElementById("buy-student-btn"),
-      shopStatus: document.getElementById("shop-status"),
-    };
-  }
-
-  bindShopEvents() {
-    if (!this.hud.buyStudentBtn) {
-      return;
-    }
-
-    this.hud.buyStudentBtn.addEventListener("click", () => {
-      this.buyStudent();
-    });
+    this.publishCounts();
+    this.update();
+    this.callbacks.onReady(() => this.spawnStudent());
   }
 
   drawArenaBackground() {
@@ -220,79 +214,41 @@ class SquareArenaScene extends Phaser.Scene {
     return character;
   }
 
-  createStudent(x, y, animate = true) {
-    const halfWidth = (PLAYER_FRAME_WIDTH * PLAYER_SCALE) / 2;
-    const halfHeight = (PLAYER_FRAME_HEIGHT * PLAYER_SCALE) / 2;
+  createCharacter(kind, x, y, animate = true) {
+    const characterType = CHARACTER_TYPES[kind];
+    if (!characterType) {
+      throw new Error(`Tipo de personagem desconhecido: ${kind}`);
+    }
+
+    const halfWidth = (CHARACTER_FRAME_WIDTH * CHARACTER_SCALE) / 2;
+    const halfHeight = (CHARACTER_FRAME_HEIGHT * CHARACTER_SCALE) / 2;
     const bounds = this.getCharacterBounds(halfWidth, halfHeight);
     const clampedX = Phaser.Math.Clamp(x, bounds.minX, bounds.maxX);
     const clampedY = Phaser.Math.Clamp(y, bounds.minY, bounds.maxY);
 
-    const student = this.add
-      .sprite(clampedX, clampedY, PLAYER_SPRITE_KEY, PLAYER_IDLE_FRAME)
-      .setScale(animate ? 0.1 : PLAYER_SCALE)
+    const sprite = this.add
+      .sprite(clampedX, clampedY, characterType.spriteKey, CHARACTER_IDLE_FRAME)
+      .setScale(animate ? 0.1 : CHARACTER_SCALE)
       .setDepth(4);
 
-    this.attachCharacterBehavior(student, {
-      kind: "student",
-      baseScale: PLAYER_SCALE,
+    this.attachCharacterBehavior(sprite, {
+      kind: characterType.kind,
+      baseScale: CHARACTER_SCALE,
       halfWidth,
       halfHeight,
-      emissionIntervalMs: STUDENT_EMISSION_INTERVAL_MS,
+      emissionIntervalMs: characterType.emissionIntervalMs,
     });
 
     if (animate) {
       this.tweens.add({
-        targets: student,
-        scale: PLAYER_SCALE,
+        targets: sprite,
+        scale: CHARACTER_SCALE,
         duration: 240,
         ease: "Back.easeOut",
       });
     }
 
-    return student;
-  }
-
-  createEvolvedCharacter(x, y, animate = true) {
-    const halfWidth = EVOLVED_WIDTH / 2;
-    const halfHeight = EVOLVED_HEIGHT / 2;
-    const bounds = this.getCharacterBounds(halfWidth, halfHeight);
-    const clampedX = Phaser.Math.Clamp(x, bounds.minX, bounds.maxX);
-    const clampedY = Phaser.Math.Clamp(y, bounds.minY, bounds.maxY);
-
-    const triangle = this.add
-      .triangle(
-        clampedX,
-        clampedY,
-        0,
-        EVOLVED_HEIGHT,
-        EVOLVED_WIDTH / 2,
-        0,
-        EVOLVED_WIDTH,
-        EVOLVED_HEIGHT,
-        COLORS.evolvedFill
-      )
-      .setStrokeStyle(2, COLORS.evolvedStroke)
-      .setScale(animate ? 0.2 : 1)
-      .setDepth(4);
-
-    this.attachCharacterBehavior(triangle, {
-      kind: "evolved",
-      baseScale: 1,
-      halfWidth,
-      halfHeight,
-      emissionIntervalMs: EVOLVED_EMISSION_INTERVAL_MS,
-    });
-
-    if (animate) {
-      this.tweens.add({
-        targets: triangle,
-        scale: 1,
-        duration: 280,
-        ease: "Back.easeOut",
-      });
-    }
-
-    return triangle;
+    return sprite;
   }
 
   destroyCharacter(character) {
@@ -347,29 +303,14 @@ class SquareArenaScene extends Phaser.Scene {
     return bestPos;
   }
 
-  buyStudent() {
-    if (this.wallet.balance < STUDENT_COST) {
-      this.setShopStatus("Saldo insuficiente. Colete 1 RAM para comprar.");
-      return;
-    }
-
-    this.wallet.balance -= STUDENT_COST;
-
-    const halfWidth = (PLAYER_FRAME_WIDTH * PLAYER_SCALE) / 2;
-    const halfHeight = (PLAYER_FRAME_HEIGHT * PLAYER_SCALE) / 2;
+  spawnStudent() {
+    const halfWidth = (CHARACTER_FRAME_WIDTH * CHARACTER_SCALE) / 2;
+    const halfHeight = (CHARACTER_FRAME_HEIGHT * CHARACTER_SCALE) / 2;
     const pos = this.findSpawnPosition(halfWidth, halfHeight);
 
-    const student = this.createStudent(pos.x, pos.y, true);
+    const student = this.createCharacter("student", pos.x, pos.y);
     this.showFloatingText(student.x, student.y - 44, "Novo Estudante!", "#38bdf8");
-    this.setShopStatus("Estudante comprado por 1 RAM!");
-    this.updateHud();
-  }
-
-  setShopStatus(message) {
-    if (!this.hud.shopStatus) {
-      return;
-    }
-    this.hud.shopStatus.textContent = message;
+    this.publishCounts();
   }
 
   setCharacterHighlight(character, state) {
@@ -377,14 +318,11 @@ class SquareArenaScene extends Phaser.Scene {
       return;
     }
 
-    const baseScale = character.getData("baseScale") ?? 1;
-    const kind = character.getData("characterKind");
+    const baseScale = character.getData("baseScale") ?? CHARACTER_SCALE;
 
     if (state === "drag") {
       character.setScale(baseScale * 1.05);
-      if (kind === "evolved") {
-        character.setFillStyle(COLORS.evolvedDragFill);
-      } else if (typeof character.setTint === "function") {
+      if (typeof character.setTint === "function") {
         character.setTint(COLORS.dragTint);
       }
       return;
@@ -399,15 +337,34 @@ class SquareArenaScene extends Phaser.Scene {
     }
 
     character.setScale(baseScale);
-    if (kind === "evolved") {
-      character.setFillStyle(COLORS.evolvedFill);
-    } else if (typeof character.clearTint === "function") {
+    if (typeof character.clearTint === "function") {
       character.clearTint();
     }
   }
 
-  findMergeCandidate(draggedStudent) {
-    if (draggedStudent.getData("characterKind") !== "student") {
+  canMergeCharacters(characterA, characterB) {
+    if (
+      !characterA ||
+      !characterB ||
+      characterA === characterB ||
+      !characterA.active ||
+      !characterB.active
+    ) {
+      return false;
+    }
+
+    const kindA = characterA.getData("characterKind");
+    const kindB = characterB.getData("characterKind");
+    if (!kindA || kindA !== kindB) {
+      return false;
+    }
+
+    return Boolean(CHARACTER_TYPES[kindA]?.nextKind);
+  }
+
+  findMergeCandidate(draggedCharacter) {
+    const draggedKind = draggedCharacter.getData("characterKind");
+    if (!CHARACTER_TYPES[draggedKind]?.nextKind) {
       return null;
     }
 
@@ -415,17 +372,13 @@ class SquareArenaScene extends Phaser.Scene {
     let closestDistance = MERGE_DISTANCE;
 
     for (const candidate of this.characters) {
-      if (
-        candidate === draggedStudent ||
-        !candidate.active ||
-        candidate.getData("characterKind") !== "student"
-      ) {
+      if (!this.canMergeCharacters(draggedCharacter, candidate)) {
         continue;
       }
 
       const distance = Phaser.Math.Distance.Between(
-        draggedStudent.x,
-        draggedStudent.y,
+        draggedCharacter.x,
+        draggedCharacter.y,
         candidate.x,
         candidate.y
       );
@@ -456,17 +409,28 @@ class SquareArenaScene extends Phaser.Scene {
     }
   }
 
-  mergeStudents(studentA, studentB) {
-    const mergeX = studentB.x;
-    const mergeY = studentB.y;
+  mergeCharacters(characterA, characterB) {
+    const kind = characterA.getData("characterKind");
+    const characterType = CHARACTER_TYPES[kind];
+    if (!characterType || !characterType.nextKind) {
+      return;
+    }
 
-    this.destroyCharacter(studentA);
-    this.destroyCharacter(studentB);
+    const mergeX = characterB.x;
+    const mergeY = characterB.y;
 
-    const evolved = this.createEvolvedCharacter(mergeX, mergeY, true);
-    this.showFloatingText(evolved.x, evolved.y - 36, "Evoluiu! 1 RAM/min", "#f87171");
-    this.setShopStatus("Dois estudantes evoluíram para um Triângulo Vermelho!");
-    this.updateHud();
+    this.destroyCharacter(characterA);
+    this.destroyCharacter(characterB);
+
+    const evolved = this.createCharacter(characterType.nextKind, mergeX, mergeY, true);
+    this.showFloatingText(
+      evolved.x,
+      evolved.y - 44,
+      characterType.evolveFloatingText,
+      characterType.evolveFloatingColor
+    );
+    this.callbacks.onEvolution(characterType.evolveStatusMessage);
+    this.publishCounts();
   }
 
   configureDragControls() {
@@ -515,14 +479,8 @@ class SquareArenaScene extends Phaser.Scene {
       gameObject.setDepth(4);
       this.setCharacterHighlight(gameObject, "idle");
 
-      if (
-        target &&
-        target.active &&
-        gameObject.active &&
-        gameObject.getData("characterKind") === "student" &&
-        target.getData("characterKind") === "student"
-      ) {
-        this.mergeStudents(gameObject, target);
+      if (target && this.canMergeCharacters(gameObject, target)) {
+        this.mergeCharacters(gameObject, target);
       }
     });
   }
@@ -567,7 +525,7 @@ class SquareArenaScene extends Phaser.Scene {
     token.setInteractive({ useHandCursor: true });
 
     this.tokens.add(token);
-    this.updateHud();
+    this.publishCounts();
 
     this.tweens.add({
       targets: token,
@@ -619,13 +577,13 @@ class SquareArenaScene extends Phaser.Scene {
     token.disableInteractive();
     this.tweens.killTweensOf(token);
 
-    this.wallet.balance += TOKEN_VALUE;
-    this.updateHud();
+    this.callbacks.onCollect(TOKEN_VALUE);
+    this.publishCounts();
 
     this.showFloatingText(
       token.x,
       token.y - 10,
-      `+${TOKEN_VALUE} ${this.wallet.symbol}`,
+      `+${TOKEN_VALUE} RAM`,
       "#fde047"
     );
 
@@ -697,60 +655,46 @@ class SquareArenaScene extends Phaser.Scene {
     return soonest;
   }
 
-  updateHud() {
-    if (this.hud.walletBalance) {
-      this.hud.walletBalance.textContent = `${this.wallet.balance} ${this.wallet.symbol}`;
-    }
-    if (this.hud.arenaTokens) {
-      this.hud.arenaTokens.textContent = String(this.tokens.size);
-    }
-
-    let students = 0;
-    let evolved = 0;
+  publishCounts() {
+    const counts = { student: 0, intern: 0, senior: 0, tokens: this.tokens.size };
     for (const character of this.characters) {
-      const kind = character.getData("characterKind");
-      if (kind === "student") students += 1;
-      if (kind === "evolved") evolved += 1;
+      counts[character.getData("characterKind")] += 1;
     }
-
-    if (this.hud.studentCount) {
-      this.hud.studentCount.textContent = String(students);
-    }
-    if (this.hud.evolvedCount) {
-      this.hud.evolvedCount.textContent = String(evolved);
-    }
-    if (this.hud.buyStudentBtn) {
-      this.hud.buyStudentBtn.disabled = this.wallet.balance < STUDENT_COST;
-    }
-
-    this.updateCountdownHud();
-  }
-
-  updateCountdownHud() {
-    if (!this.hud.tokenCountdown) {
-      return;
-    }
-
-    const soonest = this.getSoonestEmissionRemaining();
-    const formatted = Number.isFinite(soonest) ? formatCountdown(soonest) : "--:--";
-    if (formatted !== this.lastCountdownText) {
-      this.lastCountdownText = formatted;
-      this.hud.tokenCountdown.textContent = formatted;
-    }
+    this.callbacks.onCounts(counts);
   }
 
   update() {
-    this.updateCountdownHud();
+    const remaining = this.getSoonestEmissionRemaining();
+    const countdown = Number.isFinite(remaining) ? Math.max(0, Math.ceil(remaining / 1000)) : null;
+    if (countdown !== this.lastCountdown) {
+      this.lastCountdown = countdown;
+      this.callbacks.onCountdown(countdown);
+    }
   }
 }
 
-const config = {
-  type: Phaser.AUTO,
-  width: CANVAS_SIZE,
-  height: CANVAS_SIZE,
-  parent: "game-container",
-  backgroundColor: "#0b1220",
-  scene: [SquareArenaScene],
-};
+/**
+ * @param {HTMLElement} parent
+ * @param {import("./ArenaCanvas").ArenaEvents} callbacks
+ * @returns {{ destroy: () => Promise<void> }}
+ */
+export function createArena(parent, callbacks) {
+  const game = new Phaser.Game({
+    type: Phaser.AUTO,
+    width: CANVAS_SIZE,
+    height: CANVAS_SIZE,
+    parent,
+    backgroundColor: "#0b1220",
+    scale: { mode: Phaser.Scale.FIT },
+    scene: [new SquareArenaScene(callbacks)],
+  });
 
-new Phaser.Game(config);
+  return {
+    destroy() {
+      return new Promise((resolve) => {
+        game.events.once(Phaser.Core.Events.DESTROY, resolve);
+        game.destroy(true);
+      });
+    },
+  };
+}
