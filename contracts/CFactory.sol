@@ -2,12 +2,12 @@
 pragma solidity ^0.8.34;
 
 import "@openzeppelin/contracts/proxy/Clones.sol";
-
+import "./Classroom.sol";
 
 contract CFactory {
 
-    adress public template;
-    event CloneCreated(adress indexed clone);
+    address public template;
+    event CloneCreated(address indexed clone);
 
     constructor() {
         template = address(new Classroom());
@@ -15,7 +15,7 @@ contract CFactory {
 
     function createClone(uint256 initialData_) external {
         address clone = Clones.clone(template);
-        clone.initialize(initialData_);
+        // Classroom(clone).initialize(initialData_, initialData_, initialData_, initialData_);
         emit CloneCreated(clone);
     }
 
