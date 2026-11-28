@@ -1,4 +1,5 @@
 import Phaser from "/node_modules/phaser/dist/phaser.esm.min.js";
+import { resolveActiveRoom, shortenAddress } from "./mock-factory.js";
 
 const CANVAS_SIZE = 600;
 const BORDER_THICKNESS = 24;
@@ -6,28 +7,61 @@ const ARENA_X = BORDER_THICKNESS;
 const ARENA_Y = BORDER_THICKNESS;
 const ARENA_SIZE = CANVAS_SIZE - BORDER_THICKNESS * 2;
 
-const PLAYER_SPRITE_KEY = "player";
-const PLAYER_SPRITESHEET_PATH = "./assets/player-spritesheet-4dir.png";
-const PLAYER_FRAME_WIDTH = 96;
-const PLAYER_FRAME_HEIGHT = 168;
-const PLAYER_SCALE = 0.5;
-const PLAYER_IDLE_FRAME = 0;
+const CHARACTER_FRAME_WIDTH = 96;
+const CHARACTER_FRAME_HEIGHT = 168;
+const CHARACTER_SCALE = 0.5;
+const CHARACTER_IDLE_FRAME = 0;
 
 const STUDENT_COST = 1;
 const STUDENT_EMISSION_INTERVAL_MS = 2 * 60 * 1000; // 2 minutos
-const EVOLVED_EMISSION_INTERVAL_MS = 1 * 60 * 1000; // 1 minuto
+const INTERN_EMISSION_INTERVAL_MS = 1 * 60 * 1000; // 1 minuto
+const SENIOR_EMISSION_INTERVAL_MS = 30 * 1000; // 30 segundos
 
-const EVOLVED_WIDTH = 56;
-const EVOLVED_HEIGHT = 52;
 const MERGE_DISTANCE = 56;
 const MIN_SPAWN_SPACING = 76;
 
 const TOKEN_SIZE = 24;
 const TOKEN_VALUE = 1;
 const TOKEN_SYMBOL = "RAM";
+const ETH_SYMBOL = "ETH";
+const MILLI_ETH_PER_RAM = 1; // 1 RAM = 0.001 ETH
+const RAM_TO_ETH_RATE_TEXT = "1 RAM = 0.001 ETH";
 const TOKEN_SPAWN_MIN_DISTANCE = 48;
 const TOKEN_SPAWN_MAX_DISTANCE = 76;
 const TOKEN_ARENA_PADDING = 8;
+
+const CHARACTER_TYPES = {
+  student: {
+    kind: "student",
+    label: "Estudante",
+    spriteKey: "student",
+    spritesheetPath: "./assets/player-spritesheet-4dir.png",
+    emissionIntervalMs: STUDENT_EMISSION_INTERVAL_MS,
+    nextKind: "intern",
+    evolveFloatingText: "Evoluiu! Estagiário (1 RAM/min)",
+    evolveFloatingColor: "#38bdf8",
+    evolveStatusMessage: "Dois Estudantes evoluíram para um Estagiário!",
+  },
+  intern: {
+    kind: "intern",
+    label: "Estagiário",
+    spriteKey: "intern",
+    spritesheetPath: "./assets/intern-spritesheet-4dir.png",
+    emissionIntervalMs: INTERN_EMISSION_INTERVAL_MS,
+    nextKind: "senior",
+    evolveFloatingText: "Evoluiu! Sênior (1 RAM/30s)",
+    evolveFloatingColor: "#facc15",
+    evolveStatusMessage: "Dois Estagiários evoluíram para um Sênior!",
+  },
+  senior: {
+    kind: "senior",
+    label: "Sênior",
+    spriteKey: "senior",
+    spritesheetPath: "./assets/senior-spritesheet-4dir.png",
+    emissionIntervalMs: SENIOR_EMISSION_INTERVAL_MS,
+    nextKind: null,
+  },
+};
 
 const COLORS = {
   background: 0x0b1220,
@@ -37,9 +71,6 @@ const COLORS = {
   borderHit: 0x38bdf8,
   dragTint: 0xe0f2fe,
   mergeHighlightTint: 0xfca5a5,
-  evolvedFill: 0xef4444,
-  evolvedDragFill: 0xf87171,
-  evolvedStroke: 0xfecaca,
   tokenFill: 0xfacc15,
   tokenHover: 0xfde047,
   tokenStroke: 0xfef9c3,
@@ -50,6 +81,10 @@ function formatCountdown(ms) {
   const minutes = Math.floor(totalSeconds / 60);
   const seconds = totalSeconds % 60;
   return `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
+}
+
+function formatEthFromMilli(milliEth) {
+  return `${(milliEth / 1000).toFixed(3)} ${ETH_SYMBOL}`;
 }
 
 class SquareArenaScene extends Phaser.Scene {
@@ -64,15 +99,18 @@ class SquareArenaScene extends Phaser.Scene {
     this.hud = {};
     this.wallet = {
       balance: 0,
+      ethMilliBalance: 0,
       symbol: TOKEN_SYMBOL,
     };
   }
 
   preload() {
-    this.load.spritesheet(PLAYER_SPRITE_KEY, PLAYER_SPRITESHEET_PATH, {
-      frameWidth: PLAYER_FRAME_WIDTH,
-      frameHeight: PLAYER_FRAME_HEIGHT,
-    });
+    for (const characterType of Object.values(CHARACTER_TYPES)) {
+      this.load.spritesheet(characterType.spriteKey, characterType.spritesheetPath, {
+        frameWidth: CHARACTER_FRAME_WIDTH,
+        frameHeight: CHARACTER_FRAME_HEIGHT,
+      });
+    }
   }
 
   create() {
@@ -80,6 +118,7 @@ class SquareArenaScene extends Phaser.Scene {
 
     this.bindHudElements();
     this.bindShopEvents();
+    this.bindSwapEvents();
     this.drawArenaBackground();
     this.createSquareBorder();
     this.createStudent(CANVAS_SIZE / 2, CANVAS_SIZE / 2, false);
@@ -89,14 +128,47 @@ class SquareArenaScene extends Phaser.Scene {
 
   bindHudElements() {
     this.hud = {
+      activeRoomBadge: document.getElementById("active-room-badge"),
+      activeWalletBadge: document.getElementById("active-wallet-badge"),
       walletBalance: document.getElementById("wallet-balance"),
+      walletEthBalance: document.getElementById("wallet-eth-balance"),
       tokenCountdown: document.getElementById("token-countdown"),
       arenaTokens: document.getElementById("arena-tokens"),
       studentCount: document.getElementById("student-count"),
-      evolvedCount: document.getElementById("evolved-count"),
+      internCount:
+        document.getElementById("intern-count") ||
+        document.getElementById("evolved-count"),
+      seniorCount: document.getElementById("senior-count"),
       buyStudentBtn: document.getElementById("buy-student-btn"),
       shopStatus: document.getElementById("shop-status"),
+      openSwapBtn: document.getElementById("open-swap-btn"),
+      closeSwapBtn: document.getElementById("close-swap-btn"),
+      swapModalBackdrop: document.getElementById("swap-modal-backdrop"),
+      swapRamBalance: document.getElementById("swap-ram-balance"),
+      swapEthBalance: document.getElementById("swap-eth-balance"),
+      swapRate: document.getElementById("swap-rate"),
+      swapForm: document.getElementById("swap-form"),
+      swapRamInput: document.getElementById("swap-ram-input"),
+      swapMaxBtn: document.getElementById("swap-max-btn"),
+      swapEthPreview: document.getElementById("swap-eth-preview"),
+      confirmSwapBtn: document.getElementById("confirm-swap-btn"),
+      swapFeedback: document.getElementById("swap-feedback"),
     };
+
+    const { room, walletAddress } = resolveActiveRoom();
+    this.activeRoom = room;
+    if (this.hud.activeRoomBadge && room) {
+      this.hud.activeRoomBadge.textContent = `${room.name} (${shortenAddress(room.contractAddress)})`;
+      this.hud.activeRoomBadge.title = room.contractAddress;
+    }
+    if (this.hud.activeWalletBadge && walletAddress) {
+      this.hud.activeWalletBadge.textContent = shortenAddress(walletAddress);
+      this.hud.activeWalletBadge.title = walletAddress;
+    }
+
+    if (this.hud.swapRate) {
+      this.hud.swapRate.textContent = RAM_TO_ETH_RATE_TEXT;
+    }
   }
 
   bindShopEvents() {
@@ -107,6 +179,190 @@ class SquareArenaScene extends Phaser.Scene {
     this.hud.buyStudentBtn.addEventListener("click", () => {
       this.buyStudent();
     });
+  }
+
+  bindSwapEvents() {
+    if (!this.hud.openSwapBtn || !this.hud.swapModalBackdrop) {
+      return;
+    }
+
+    this.hud.openSwapBtn.addEventListener("click", () => {
+      this.openSwapModal();
+    });
+
+    if (this.hud.closeSwapBtn) {
+      this.hud.closeSwapBtn.addEventListener("click", () => {
+        this.closeSwapModal();
+      });
+    }
+
+    this.hud.swapModalBackdrop.addEventListener("click", (event) => {
+      if (event.target === this.hud.swapModalBackdrop) {
+        this.closeSwapModal();
+      }
+    });
+
+    window.addEventListener("keydown", (event) => {
+      if (event.key === "Escape" && !this.hud.swapModalBackdrop.hidden) {
+        this.closeSwapModal();
+      }
+    });
+
+    if (this.hud.swapRamInput) {
+      this.hud.swapRamInput.addEventListener("input", () => {
+        this.setSwapFeedback("", "");
+        this.updateSwapPreview();
+      });
+    }
+
+    if (this.hud.swapMaxBtn) {
+      this.hud.swapMaxBtn.addEventListener("click", () => {
+        if (!this.hud.swapRamInput) {
+          return;
+        }
+        if (this.wallet.balance <= 0) {
+          this.hud.swapRamInput.value = "";
+          this.updateSwapPreview();
+          this.setSwapFeedback("Você ainda não possui RAM disponível para trocar.", "error");
+          return;
+        }
+        this.hud.swapRamInput.value = String(this.wallet.balance);
+        this.setSwapFeedback("", "");
+        this.updateSwapPreview();
+        this.hud.swapRamInput.focus();
+      });
+    }
+
+    if (this.hud.swapForm) {
+      this.hud.swapForm.addEventListener("submit", (event) => {
+        event.preventDefault();
+        this.executeSwap();
+      });
+    }
+  }
+
+  openSwapModal() {
+    if (!this.hud.swapModalBackdrop) {
+      return;
+    }
+
+    this.hud.swapModalBackdrop.hidden = false;
+    this.setSwapFeedback("", "");
+    this.updateHud();
+    this.updateSwapPreview();
+
+    if (this.hud.swapRamInput) {
+      this.hud.swapRamInput.focus();
+    }
+  }
+
+  closeSwapModal() {
+    if (!this.hud.swapModalBackdrop) {
+      return;
+    }
+
+    this.hud.swapModalBackdrop.hidden = true;
+  }
+
+  parseSwapRamAmount() {
+    if (!this.hud.swapRamInput) {
+      return { valid: false, amount: 0, reason: "" };
+    }
+
+    const raw = this.hud.swapRamInput.value.trim();
+    if (!raw) {
+      return { valid: false, amount: 0, reason: "" };
+    }
+
+    const parsed = Number(raw);
+    if (!Number.isFinite(parsed) || parsed <= 0) {
+      return {
+        valid: false,
+        amount: 0,
+        reason: "Informe uma quantidade maior que zero.",
+      };
+    }
+
+    if (!Number.isInteger(parsed)) {
+      return {
+        valid: false,
+        amount: 0,
+        reason: "Digite um valor inteiro de RAM.",
+      };
+    }
+
+    if (parsed > this.wallet.balance) {
+      return {
+        valid: false,
+        amount: parsed,
+        reason: "Saldo de RAM insuficiente para essa troca.",
+      };
+    }
+
+    return { valid: true, amount: parsed, reason: "" };
+  }
+
+  setSwapFeedback(message, variant) {
+    if (!this.hud.swapFeedback) {
+      return;
+    }
+
+    this.hud.swapFeedback.textContent = message;
+    this.hud.swapFeedback.classList.remove(
+      "swap-feedback--error",
+      "swap-feedback--success"
+    );
+    if (variant === "error") {
+      this.hud.swapFeedback.classList.add("swap-feedback--error");
+    } else if (variant === "success") {
+      this.hud.swapFeedback.classList.add("swap-feedback--success");
+    }
+  }
+
+  updateSwapPreview() {
+    const { valid, amount, reason } = this.parseSwapRamAmount();
+    const previewMilliEth = amount > 0 ? amount * MILLI_ETH_PER_RAM : 0;
+
+    if (this.hud.swapEthPreview) {
+      this.hud.swapEthPreview.textContent = formatEthFromMilli(previewMilliEth);
+    }
+
+    if (this.hud.confirmSwapBtn) {
+      this.hud.confirmSwapBtn.disabled = !valid;
+    }
+
+    if (reason) {
+      this.setSwapFeedback(reason, "error");
+    }
+  }
+
+  executeSwap() {
+    const { valid, amount, reason } = this.parseSwapRamAmount();
+    if (!valid) {
+      if (reason) {
+        this.setSwapFeedback(reason, "error");
+      }
+      return;
+    }
+
+    const receivedMilliEth = amount * MILLI_ETH_PER_RAM;
+    this.wallet.balance -= amount;
+    this.wallet.ethMilliBalance += receivedMilliEth;
+
+    if (this.hud.swapRamInput) {
+      this.hud.swapRamInput.value = "";
+    }
+
+    const formattedEth = formatEthFromMilli(receivedMilliEth);
+    this.updateHud();
+    this.updateSwapPreview();
+    this.setSwapFeedback(
+      `Troca concluída: ${amount} ${this.wallet.symbol} por ${formattedEth}!`,
+      "success"
+    );
+    this.setShopStatus(
+      `Swap realizado: -${amount} ${this.wallet.symbol} / +${formattedEth}`
+    );
   }
 
   drawArenaBackground() {
@@ -220,79 +476,53 @@ class SquareArenaScene extends Phaser.Scene {
     return character;
   }
 
-  createStudent(x, y, animate = true) {
-    const halfWidth = (PLAYER_FRAME_WIDTH * PLAYER_SCALE) / 2;
-    const halfHeight = (PLAYER_FRAME_HEIGHT * PLAYER_SCALE) / 2;
+  createCharacter(kind, x, y, animate = true) {
+    const characterType = CHARACTER_TYPES[kind];
+    if (!characterType) {
+      throw new Error(`Tipo de personagem desconhecido: ${kind}`);
+    }
+
+    const halfWidth = (CHARACTER_FRAME_WIDTH * CHARACTER_SCALE) / 2;
+    const halfHeight = (CHARACTER_FRAME_HEIGHT * CHARACTER_SCALE) / 2;
     const bounds = this.getCharacterBounds(halfWidth, halfHeight);
     const clampedX = Phaser.Math.Clamp(x, bounds.minX, bounds.maxX);
     const clampedY = Phaser.Math.Clamp(y, bounds.minY, bounds.maxY);
 
-    const student = this.add
-      .sprite(clampedX, clampedY, PLAYER_SPRITE_KEY, PLAYER_IDLE_FRAME)
-      .setScale(animate ? 0.1 : PLAYER_SCALE)
+    const sprite = this.add
+      .sprite(clampedX, clampedY, characterType.spriteKey, CHARACTER_IDLE_FRAME)
+      .setScale(animate ? 0.1 : CHARACTER_SCALE)
       .setDepth(4);
 
-    this.attachCharacterBehavior(student, {
-      kind: "student",
-      baseScale: PLAYER_SCALE,
+    this.attachCharacterBehavior(sprite, {
+      kind: characterType.kind,
+      baseScale: CHARACTER_SCALE,
       halfWidth,
       halfHeight,
-      emissionIntervalMs: STUDENT_EMISSION_INTERVAL_MS,
+      emissionIntervalMs: characterType.emissionIntervalMs,
     });
 
     if (animate) {
       this.tweens.add({
-        targets: student,
-        scale: PLAYER_SCALE,
+        targets: sprite,
+        scale: CHARACTER_SCALE,
         duration: 240,
         ease: "Back.easeOut",
       });
     }
 
-    return student;
+    return sprite;
   }
 
-  createEvolvedCharacter(x, y, animate = true) {
-    const halfWidth = EVOLVED_WIDTH / 2;
-    const halfHeight = EVOLVED_HEIGHT / 2;
-    const bounds = this.getCharacterBounds(halfWidth, halfHeight);
-    const clampedX = Phaser.Math.Clamp(x, bounds.minX, bounds.maxX);
-    const clampedY = Phaser.Math.Clamp(y, bounds.minY, bounds.maxY);
+  createStudent(x, y, animate = true) {
+    return this.createCharacter("student", x, y, animate);
+  }
 
-    const triangle = this.add
-      .triangle(
-        clampedX,
-        clampedY,
-        0,
-        EVOLVED_HEIGHT,
-        EVOLVED_WIDTH / 2,
-        0,
-        EVOLVED_WIDTH,
-        EVOLVED_HEIGHT,
-        COLORS.evolvedFill
-      )
-      .setStrokeStyle(2, COLORS.evolvedStroke)
-      .setScale(animate ? 0.2 : 1)
-      .setDepth(4);
+  createIntern(x, y, animate = true) {
+    return this.createCharacter("intern", x, y, animate);
+  }
 
-    this.attachCharacterBehavior(triangle, {
-      kind: "evolved",
-      baseScale: 1,
-      halfWidth,
-      halfHeight,
-      emissionIntervalMs: EVOLVED_EMISSION_INTERVAL_MS,
-    });
-
-    if (animate) {
-      this.tweens.add({
-        targets: triangle,
-        scale: 1,
-        duration: 280,
-        ease: "Back.easeOut",
-      });
-    }
-
-    return triangle;
+  createSenior(x, y, animate = true) {
+    return this.createCharacter("senior", x, y, animate);
   }
 
   destroyCharacter(character) {
@@ -355,8 +585,8 @@ class SquareArenaScene extends Phaser.Scene {
 
     this.wallet.balance -= STUDENT_COST;
 
-    const halfWidth = (PLAYER_FRAME_WIDTH * PLAYER_SCALE) / 2;
-    const halfHeight = (PLAYER_FRAME_HEIGHT * PLAYER_SCALE) / 2;
+    const halfWidth = (CHARACTER_FRAME_WIDTH * CHARACTER_SCALE) / 2;
+    const halfHeight = (CHARACTER_FRAME_HEIGHT * CHARACTER_SCALE) / 2;
     const pos = this.findSpawnPosition(halfWidth, halfHeight);
 
     const student = this.createStudent(pos.x, pos.y, true);
@@ -377,14 +607,11 @@ class SquareArenaScene extends Phaser.Scene {
       return;
     }
 
-    const baseScale = character.getData("baseScale") ?? 1;
-    const kind = character.getData("characterKind");
+    const baseScale = character.getData("baseScale") ?? CHARACTER_SCALE;
 
     if (state === "drag") {
       character.setScale(baseScale * 1.05);
-      if (kind === "evolved") {
-        character.setFillStyle(COLORS.evolvedDragFill);
-      } else if (typeof character.setTint === "function") {
+      if (typeof character.setTint === "function") {
         character.setTint(COLORS.dragTint);
       }
       return;
@@ -399,15 +626,34 @@ class SquareArenaScene extends Phaser.Scene {
     }
 
     character.setScale(baseScale);
-    if (kind === "evolved") {
-      character.setFillStyle(COLORS.evolvedFill);
-    } else if (typeof character.clearTint === "function") {
+    if (typeof character.clearTint === "function") {
       character.clearTint();
     }
   }
 
-  findMergeCandidate(draggedStudent) {
-    if (draggedStudent.getData("characterKind") !== "student") {
+  canMergeCharacters(characterA, characterB) {
+    if (
+      !characterA ||
+      !characterB ||
+      characterA === characterB ||
+      !characterA.active ||
+      !characterB.active
+    ) {
+      return false;
+    }
+
+    const kindA = characterA.getData("characterKind");
+    const kindB = characterB.getData("characterKind");
+    if (!kindA || kindA !== kindB) {
+      return false;
+    }
+
+    return Boolean(CHARACTER_TYPES[kindA]?.nextKind);
+  }
+
+  findMergeCandidate(draggedCharacter) {
+    const draggedKind = draggedCharacter.getData("characterKind");
+    if (!CHARACTER_TYPES[draggedKind]?.nextKind) {
       return null;
     }
 
@@ -415,17 +661,13 @@ class SquareArenaScene extends Phaser.Scene {
     let closestDistance = MERGE_DISTANCE;
 
     for (const candidate of this.characters) {
-      if (
-        candidate === draggedStudent ||
-        !candidate.active ||
-        candidate.getData("characterKind") !== "student"
-      ) {
+      if (!this.canMergeCharacters(draggedCharacter, candidate)) {
         continue;
       }
 
       const distance = Phaser.Math.Distance.Between(
-        draggedStudent.x,
-        draggedStudent.y,
+        draggedCharacter.x,
+        draggedCharacter.y,
         candidate.x,
         candidate.y
       );
@@ -456,16 +698,27 @@ class SquareArenaScene extends Phaser.Scene {
     }
   }
 
-  mergeStudents(studentA, studentB) {
-    const mergeX = studentB.x;
-    const mergeY = studentB.y;
+  mergeCharacters(characterA, characterB) {
+    const kind = characterA.getData("characterKind");
+    const characterType = CHARACTER_TYPES[kind];
+    if (!characterType || !characterType.nextKind) {
+      return;
+    }
 
-    this.destroyCharacter(studentA);
-    this.destroyCharacter(studentB);
+    const mergeX = characterB.x;
+    const mergeY = characterB.y;
 
-    const evolved = this.createEvolvedCharacter(mergeX, mergeY, true);
-    this.showFloatingText(evolved.x, evolved.y - 36, "Evoluiu! 1 RAM/min", "#f87171");
-    this.setShopStatus("Dois estudantes evoluíram para um Triângulo Vermelho!");
+    this.destroyCharacter(characterA);
+    this.destroyCharacter(characterB);
+
+    const evolved = this.createCharacter(characterType.nextKind, mergeX, mergeY, true);
+    this.showFloatingText(
+      evolved.x,
+      evolved.y - 44,
+      characterType.evolveFloatingText,
+      characterType.evolveFloatingColor
+    );
+    this.setShopStatus(characterType.evolveStatusMessage);
     this.updateHud();
   }
 
@@ -515,14 +768,8 @@ class SquareArenaScene extends Phaser.Scene {
       gameObject.setDepth(4);
       this.setCharacterHighlight(gameObject, "idle");
 
-      if (
-        target &&
-        target.active &&
-        gameObject.active &&
-        gameObject.getData("characterKind") === "student" &&
-        target.getData("characterKind") === "student"
-      ) {
-        this.mergeStudents(gameObject, target);
+      if (target && this.canMergeCharacters(gameObject, target)) {
+        this.mergeCharacters(gameObject, target);
       }
     });
   }
@@ -698,26 +945,49 @@ class SquareArenaScene extends Phaser.Scene {
   }
 
   updateHud() {
+    const formattedRam = `${this.wallet.balance} ${this.wallet.symbol}`;
+    const formattedEth = formatEthFromMilli(this.wallet.ethMilliBalance);
+
     if (this.hud.walletBalance) {
-      this.hud.walletBalance.textContent = `${this.wallet.balance} ${this.wallet.symbol}`;
+      this.hud.walletBalance.textContent = formattedRam;
+    }
+    if (this.hud.walletEthBalance) {
+      this.hud.walletEthBalance.textContent = formattedEth;
+    }
+    if (this.hud.swapRamBalance) {
+      this.hud.swapRamBalance.textContent = formattedRam;
+    }
+    if (this.hud.swapEthBalance) {
+      this.hud.swapEthBalance.textContent = formattedEth;
+    }
+    if (this.hud.swapRamInput) {
+      this.hud.swapRamInput.max = String(Math.max(1, this.wallet.balance));
+    }
+    if (this.hud.swapModalBackdrop && !this.hud.swapModalBackdrop.hidden) {
+      this.updateSwapPreview();
     }
     if (this.hud.arenaTokens) {
       this.hud.arenaTokens.textContent = String(this.tokens.size);
     }
 
     let students = 0;
-    let evolved = 0;
+    let interns = 0;
+    let seniors = 0;
     for (const character of this.characters) {
       const kind = character.getData("characterKind");
       if (kind === "student") students += 1;
-      if (kind === "evolved") evolved += 1;
+      if (kind === "intern") interns += 1;
+      if (kind === "senior") seniors += 1;
     }
 
     if (this.hud.studentCount) {
       this.hud.studentCount.textContent = String(students);
     }
-    if (this.hud.evolvedCount) {
-      this.hud.evolvedCount.textContent = String(evolved);
+    if (this.hud.internCount) {
+      this.hud.internCount.textContent = String(interns);
+    }
+    if (this.hud.seniorCount) {
+      this.hud.seniorCount.textContent = String(seniors);
     }
     if (this.hud.buyStudentBtn) {
       this.hud.buyStudentBtn.disabled = this.wallet.balance < STUDENT_COST;
