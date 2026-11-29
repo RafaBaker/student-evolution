@@ -1,14 +1,15 @@
-# Guia de Deploy — RAMToken e RAMExchange
+# Guia de deploy — RAM Evolution
 
-Este guia explica como fazer o deploy dos contratos `RAMToken` e `RAMExchange` usando **Hardhat 3 + viem**, tanto em ambiente local quanto na rede de testes **Sepolia**.
+O projeto usa **Hardhat 3 + viem** para implantar os contratos localmente e na rede de testes **Sepolia**. Cada script pode ser executado separadamente.
 
-> **Sobre o `IRAMToken`**: `contracts/IRAMToken.sol` é apenas uma `interface` Solidity utilizada pelo `RAMExchange` para se comunicar com o `RAMToken`. Interfaces não geram bytecode e não são deployadas na blockchain.
+- [`scripts/deploy-classrooms.ts`](scripts/deploy-classrooms.ts) implanta a `CFactory` e a registra no `RAMToken`. O construtor da Factory cria a implementação de `Classroom` e guarda seu endereço em `template()`. Cada sala do jogador é um clone criado ao chamar `CFactory.createClassroom()`.
+- [`scripts/deploy-ram.ts`](scripts/deploy-ram.ts) implanta o `RAMToken` e o `RAMExchange`. O Exchange usa a interface Solidity `IRAMToken` para chamar o token.
 
 ---
 
 ## Pré-requisitos
 
-Instale as dependências e compile os contratos antes do primeiro deploy:
+Use uma versão do Node.js compatível com Hardhat 3. O deploy local foi validado com Node.js 26. Na raiz do projeto, instale as dependências e compile os contratos.
 
 ```bash
 npm install
@@ -21,44 +22,47 @@ npm run build
 
 Existem duas formas de fazer o deploy localmente.
 
+Informe `RAM_PRODUCTION_RATES` ao implantar a Factory. Cada valor indica quantos RAM um aluno produz por segundo, na ordem dos níveis a partir do nível 1. A lista deve conter de 2 a 255 taxas positivas. Os comandos abaixo usam `0.01,0.03` como exemplo para os níveis 1 e 2. Use os valores definidos pelo grupo no deploy compartilhado.
+
 ### Opção A — Rede simulada temporária (mais rápida)
 
-Ideal para validar rapidamente o script de deploy. O Hardhat sobe uma blockchain em memória, executa o deploy e encerra a rede ao finalizar o comando:
+Cada comando usa uma rede em memória que é encerrada ao final da execução.
 
 ```bash
+RAM_PRODUCTION_RATES=0.01,0.03 npx hardhat run scripts/deploy-classrooms.ts --network hardhatMainnet
 npm run deploy:ram
 ```
 
-*(Equivalente a `npx hardhat run scripts/deploy-ram.ts`)*
+Quando `RAM_TOKEN_ADDRESS` é omitido, o script de salas cria um `RAMToken` com a Factory na mesma execução.
 
-### Opção B — Nó local persistente (`localhost`)
+### Opção B — Nó local (`localhost`)
 
-Ideal quando você quer manter os contratos ativos para interagir com eles depois (por exemplo, a partir de um front-end ou outros scripts).
+Use o mesmo nó para manter os contratos disponíveis ao frontend e a outros scripts. O RPC fica em `http://127.0.0.1:8545`, com chain ID `31337`.
 
-1. Em um terminal, inicie o nó local do Hardhat (porta padrão `8545`):
+1. Em um terminal, inicie o nó local do Hardhat.
 
    ```bash
-   npx hardhat node
+   npx hardhat node --network hardhatMainnet --hostname 127.0.0.1 --port 8545
    ```
 
-2. Em um **segundo terminal**, execute o deploy apontando para `localhost`:
+2. Em um **segundo terminal**, implante o `RAMToken` e o `RAMExchange`. Use o endereço de `RAMToken` impresso pelo primeiro comando como `RAM_TOKEN_ADDRESS` no segundo. Os scripts usam a mesma conta local para implantar o token e registrar a Factory.
 
    ```bash
    npm run deploy:ram:local
+   RAM_TOKEN_ADDRESS=0xEnderecoDoRAMToken RAM_PRODUCTION_RATES=0.01,0.03 \
+     npx hardhat run scripts/deploy-classrooms.ts --network localhost
    ```
 
-   *(Equivalente a `npx hardhat run scripts/deploy-ram.ts --network localhost`)*
-
-Ao final, o script exibirá os endereços do `RAMToken` e do `RAMExchange`, além das configurações registradas on-chain.
+Mantenha o primeiro terminal aberto enquanto usar os contratos. Para encerrar o nó, pressione `Ctrl+C` no terminal em que ele está rodando. Ao reiniciar o nó, repita o deploy, pois o estado da rede local é mantido em memória.
 
 ---
 
 ## 2. Deploy na Rede Sepolia
 
-Para fazer o deploy na testnet **Sepolia**, você precisa de:
+Para fazer o deploy na testnet **Sepolia**, separe os dados abaixo.
 
 1. Uma **URL RPC da Sepolia** (ex.: Alchemy, Infura ou outro provedor RPC).
-2. A **chave privada** de uma carteira de testes com saldo em **Sepolia ETH** suficiente para pagar o gás e a liquidez inicial enviada ao `RAMExchange`.
+2. A **chave privada** de uma carteira de testes com saldo em **Sepolia ETH** para pagar o gás e, ao implantar o `RAMExchange`, a liquidez inicial configurada.
 
 > **Atenção:** Nunca use a chave privada de uma carteira com fundos reais e nunca faça commit de chaves privadas no Git.
 
@@ -86,13 +90,19 @@ export SEPOLIA_PRIVATE_KEY="0xSUA_CHAVE_PRIVADA"
 
 ### Passo 2 — Executar o deploy na Sepolia
 
+Implante o token e o Exchange primeiro. Depois use a mesma conta admin e o endereço de `RAMToken` impresso pelo primeiro comando para registrar a Factory nesse token. Cada token aceita uma configuração de Factory de confiança.
+
 ```bash
 npm run deploy:ram:sepolia
+RAM_TOKEN_ADDRESS=0xEnderecoDoRAMToken RAM_PRODUCTION_RATES=0.01,0.03 \
+  npx hardhat run scripts/deploy-classrooms.ts --network sepolia
 ```
 
-*(Equivalente a `npx hardhat run scripts/deploy-ram.ts --network sepolia`)*
+### Endereços após o deploy
 
-### Passo 3 (opcional) — Depositar mais liquidez em ETH depois do deploy
+Em qualquer rede, o script de salas imprime os endereços da `CFactory` e da implementação de `Classroom`. Use o endereço da `CFactory` para criar, listar e operar salas. O evento `ClassroomCreated` informa o endereço de cada clone criado. O script de RAM imprime os endereços do `RAMToken` e do `RAMExchange`, além dos parâmetros do Exchange. Guarde os endereços junto da rede em que foram implantados.
+
+## 3. Depositar mais liquidez no RAMExchange (opcional)
 
 Caso queira enviar mais ETH para o `RAMExchange` após o deploy (na Sepolia ou em `localhost`), use o script auxiliar `scripts/deposit-liquidity.ts` com a conta `admin`:
 
@@ -110,7 +120,7 @@ npx hardhat run scripts/deposit-liquidity.ts --network localhost
 
 ---
 
-## 3. Deploy usando as variáveis de ambiente não obrigatórias
+## 4. Variáveis opcionais do deploy de RAM
 
 O script `scripts/deploy-ram.ts` funciona mesmo sem nenhuma variável de ambiente extra, usando valores padrão fixos. Porém, você pode personalizar o deploy definindo qualquer combinação das variáveis opcionais abaixo:
 
