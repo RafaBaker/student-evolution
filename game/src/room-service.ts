@@ -166,12 +166,44 @@ export async function restoreConnectedWallet(): Promise<string | null> {
   return address;
 }
 
+export function watchWalletSession(onInvalidated: () => void) {
+  const provider = window.ethereum;
+  if (!provider) return;
+
+  function invalidate() {
+    if (!getConnectedWallet()) return;
+    disconnect();
+    onInvalidated();
+  }
+
+  function handleAccountsChanged(accounts: string[]) {
+    const saved = getConnectedWallet();
+    if (saved && accounts[0]?.toLowerCase() !== saved.toLowerCase()) {
+      invalidate();
+    }
+  }
+
+  function handleChainChanged(chainId: string) {
+    if (Number(chainId) !== gameChain.id) invalidate();
+  }
+
+  provider.on("accountsChanged", handleAccountsChanged);
+  provider.on("chainChanged", handleChainChanged);
+  provider.on("disconnect", invalidate);
+
+  return () => {
+    provider.removeListener("accountsChanged", handleAccountsChanged);
+    provider.removeListener("chainChanged", handleChainChanged);
+    provider.removeListener("disconnect", invalidate);
+  };
+}
+
 export function disconnect() {
   writeStorage("sessionStorage", WALLET_KEY, null);
   writeStorage("sessionStorage", ROOM_KEY, null);
 }
 
-export async function listRooms(walletAddress = DEFAULT_WALLET): Promise<Room[]> {
+export async function listRooms(walletAddress: string): Promise<Room[]> {
   return [...ensureRooms(loadFactoryState(), walletAddress)];
 }
 
@@ -179,7 +211,7 @@ export function selectRoom(contractAddress: string) {
   writeStorage("sessionStorage", ROOM_KEY, contractAddress);
 }
 
-export async function createRoom(walletAddress = DEFAULT_WALLET): Promise<Room> {
+export async function createRoom(walletAddress: string): Promise<Room> {
   const state = loadFactoryState();
   const rooms = ensureRooms(state, walletAddress);
   const id = Math.max(...rooms.map((room) => room.id)) + 1;
@@ -199,7 +231,8 @@ export async function createRoom(walletAddress = DEFAULT_WALLET): Promise<Room> 
 }
 
 export async function resolveActiveRoom(search: string): Promise<{ room: Room; walletAddress: string }> {
-  const walletAddress = getConnectedWallet() || DEFAULT_WALLET;
+  const walletAddress = await restoreConnectedWallet();
+  if (!walletAddress) throw new Error("Conecte a carteira para abrir a sala.");
   const roomFromUrl = new URLSearchParams(search).get("room");
   const target = roomFromUrl ?? readStorage("sessionStorage", ROOM_KEY);
   const rooms = await listRooms(walletAddress);

@@ -1,15 +1,14 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router";
+import type { Room } from "./room-service";
 import {
-  connect,
   createRoom,
   disconnect,
-  getConnectedWallet,
   listRooms,
+  restoreConnectedWallet,
   selectRoom,
-  shortenAddress,
+  shortenAddress
 } from "./room-service";
-import type { Room } from "./room-service";
 import "./styles/rooms.css";
 
 export function RoomsPage() {
@@ -23,13 +22,13 @@ export function RoomsPage() {
     let active = true;
 
     async function loadRooms() {
-      const address = getConnectedWallet() || (await connect()).address;
-      const availableRooms = await listRooms(address);
-      if (active) {
-        setWallet(address);
-        setRooms(availableRooms);
-        setStatus("");
+      const address = await restoreConnectedWallet();
+      if (!address) {
+        if (active) navigate("/", { replace: true });
+        return;
       }
+
+      const availableRooms = await listRooms(address);
     }
 
     void loadRooms().catch(() => {

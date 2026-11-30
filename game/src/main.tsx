@@ -1,7 +1,8 @@
-import { lazy, StrictMode, Suspense } from "react";
+import { lazy, StrictMode, Suspense, useEffect } from "react";
 import { createRoot } from "react-dom/client";
-import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router";
+import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from "react-router";
 import { LoginPage } from "./LoginPage";
+import { watchWalletSession } from "./room-service";
 import { RoomsPage } from "./RoomsPage";
 import "./styles/base.css";
 
@@ -12,9 +13,21 @@ function LegacyRedirect({ pathname }: { pathname: string }) {
   return <Navigate to={{ pathname, search, hash }} replace />;
 }
 
+function WalletChanges() {
+  const navigate = useNavigate();
+
+  useEffect(
+    () => watchWalletSession(() => navigate("/", { replace: true })),
+    [navigate],
+  );
+
+  return null;
+}
+
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <BrowserRouter>
+      <WalletChanges />
       <Routes>
         <Route path="/" element={<LoginPage />} />
         <Route path="/salas" element={<RoomsPage />} />
