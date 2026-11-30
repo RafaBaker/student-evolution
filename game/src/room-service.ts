@@ -1,37 +1,23 @@
-import { createWalletClient, custom, SwitchChainError, type EIP1193Provider } from "viem";
-import { hardhat, sepolia } from "viem/chains";
+import {
+  BaseError,
+  createWalletClient,
+  custom,
+  isAddressEqual,
+  parseEventLogs,
+  SwitchChainError,
+  type Address,
+  type EIP1193Provider,
+} from "viem";
 import "viem/window";
+import { factoryAbi, gameChain, getFactoryAddress, publicClient } from "./contract-client";
 
-const FACTORY_KEY = "student_evolution_mock_factory_v1";
 const WALLET_KEY = "student_evolution_connected_wallet_v1";
 const ROOM_KEY = "student_evolution_selected_room_v1";
 
-const DEFAULT_WALLET = "0x71C95911E9a5D330f4D621842EC243EE1343292e";
-const INITIAL_ADDRESSES = [
-  "0x9fE46736679d2D9a65F0992F2272dE9f3c7fa6e0",
-  "0xCf7Ed3AccA5a467e9e704C703E8D87F634fB0Fc9",
-  "0xDc64a140Aa3E981100a9becA4E685f962f0cF6C9",
-];
-
 export interface Room {
-  id: number;
   name: string;
-  contractAddress: string;
-  authorizedInRamToken: boolean;
-  createdAt: string;
+  contractAddress: Address;
 }
-
-interface FactoryState {
-  roomsByOwner: Record<string, Room[]>;
-}
-
-const network = import.meta.env.VITE_NETWORK ?? "hardhat";
-
-if (network !== "hardhat" && network !== "sepolia") {
-  throw new Error(`Rede inválida: ${network}`);
-}
-
-const gameChain = network === "sepolia" ? sepolia : hardhat;
 
 function walletClient(provider: EIP1193Provider) {
   return createWalletClient({
@@ -56,64 +42,24 @@ async function ensureGameNetwork(client: ReturnType<typeof walletClient>) {
   }
 }
 
-type StorageName = "localStorage" | "sessionStorage";
-
-function readStorage(storage: StorageName, key: string): string | null {
+function readSession(key: string): string | null {
   try {
-    return window[storage].getItem(key);
+    return window.sessionStorage.getItem(key);
   } catch {
     return null;
   }
 }
 
-function writeStorage(storage: StorageName, key: string, value: string | null) {
+function writeSession(key: string, value: string | null) {
   try {
     if (value === null) {
-      window[storage].removeItem(key);
+      window.sessionStorage.removeItem(key);
     } else {
-      window[storage].setItem(key, value);
+      window.sessionStorage.setItem(key, value);
     }
   } catch {
-    // A demo também pode ser aberta com o armazenamento do navegador bloqueado.
+    // O navegador pode bloquear o armazenamento de sessão.
   }
-}
-
-function loadFactoryState(): FactoryState {
-  const saved = readStorage("localStorage", FACTORY_KEY);
-  if (saved) {
-    try {
-      const state = JSON.parse(saved) as FactoryState | null;
-      if (state?.roomsByOwner && typeof state.roomsByOwner === "object" && !Array.isArray(state.roomsByOwner)) {
-        return state;
-      }
-    } catch {
-      // Recria as salas iniciais se o armazenamento estiver corrompido.
-    }
-  }
-  return { roomsByOwner: {} };
-}
-
-function saveFactoryState(state: FactoryState) {
-  writeStorage("localStorage", FACTORY_KEY, JSON.stringify(state));
-}
-
-function ensureRooms(state: FactoryState, walletAddress: string): Room[] {
-  const owner = walletAddress.toLowerCase();
-  const existing = state.roomsByOwner[owner];
-  if (Array.isArray(existing) && existing.length > 0) {
-    return existing;
-  }
-
-  const rooms = INITIAL_ADDRESSES.map((contractAddress, index) => ({
-    id: index + 1,
-    name: `Sala #${index + 1}`,
-    contractAddress,
-    authorizedInRamToken: true,
-    createdAt: "Instanciada via Factory (Simulação)",
-  }));
-  state.roomsByOwner[owner] = rooms;
-  saveFactoryState(state);
-  return rooms;
 }
 
 export function shortenAddress(address: string): string {
@@ -121,10 +67,10 @@ export function shortenAddress(address: string): string {
 }
 
 export function getConnectedWallet(): string | null {
-  return readStorage("sessionStorage", WALLET_KEY);
+  return readSession(WALLET_KEY);
 }
 
-export async function connect(): Promise<{ address: string }> {
+export async function connect(): Promise<{ address: Address }> {
   const provider = window.ethereum;
   if (!provider) throw new Error("Abra o jogo em um navegador com MetaMask.");
 
@@ -141,13 +87,13 @@ export async function connect(): Promise<{ address: string }> {
   }
 
   if (getConnectedWallet()?.toLowerCase() !== address.toLowerCase()) {
-    writeStorage("sessionStorage", ROOM_KEY, null);
+    writeSession(ROOM_KEY, null);
   }
-  writeStorage("sessionStorage", WALLET_KEY, address);
+  writeSession(WALLET_KEY, address);
   return { address };
 }
 
-export async function restoreConnectedWallet(): Promise<string | null> {
+export async function restoreConnectedWallet(): Promise<Address | null> {
   const saved = getConnectedWallet();
   const provider = window.ethereum;
   if (!saved || !provider) return null;
@@ -158,6 +104,7 @@ export async function restoreConnectedWallet(): Promise<string | null> {
     client.getChainId(),
   ]);
 
+  if (getConnectedWallet() !== saved) return null;
   if (address?.toLowerCase() !== saved.toLowerCase() || chainId !== gameChain.id) {
     disconnect();
     return null;
@@ -199,45 +146,89 @@ export function watchWalletSession(onInvalidated: () => void) {
 }
 
 export function disconnect() {
-  writeStorage("sessionStorage", WALLET_KEY, null);
-  writeStorage("sessionStorage", ROOM_KEY, null);
+  writeSession(WALLET_KEY, null);
+  writeSession(ROOM_KEY, null);
 }
 
-export async function listRooms(walletAddress: string): Promise<Room[]> {
-  return [...ensureRooms(loadFactoryState(), walletAddress)];
+export function roomErrorMessage(cause: unknown, fallback: string) {
+  if (cause instanceof BaseError) return cause.shortMessage;
+  return cause instanceof Error ? cause.message : fallback;
 }
 
-export function selectRoom(contractAddress: string) {
-  writeStorage("sessionStorage", ROOM_KEY, contractAddress);
+export async function listRooms(walletAddress: Address): Promise<Room[]> {
+  return readRooms(await getFactoryAddress(), walletAddress);
 }
 
-export async function createRoom(walletAddress: string): Promise<Room> {
-  const state = loadFactoryState();
-  const rooms = ensureRooms(state, walletAddress);
-  const id = Math.max(...rooms.map((room) => room.id)) + 1;
-  const bytes = crypto.getRandomValues(new Uint8Array(20));
-  const contractAddress = `0x${Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("")}`;
-  const room = {
-    id,
-    name: `Sala #${id}`,
+async function readRooms(factory: Address, walletAddress: Address): Promise<Room[]> {
+  const addresses = await publicClient.readContract({
+    address: factory,
+    abi: factoryAbi,
+    functionName: "getClassrooms",
+    args: [walletAddress],
+  });
+  return addresses.map((contractAddress, index) => ({
+    name: `Sala #${index + 1}`,
     contractAddress,
-    authorizedInRamToken: true,
-    createdAt: "Criada agora (Simulação)",
-  };
-  rooms.push(room);
-  saveFactoryState(state);
-  selectRoom(contractAddress);
-  return room;
+  }));
 }
 
-export async function resolveActiveRoom(search: string): Promise<{ room: Room; walletAddress: string }> {
+export function selectRoom(contractAddress: Address) {
+  writeSession(ROOM_KEY, contractAddress);
+}
+
+export async function createRoom(walletAddress: Address): Promise<Address> {
+  const provider = window.ethereum;
+  const account = await restoreConnectedWallet();
+  if (!provider || !account || !isAddressEqual(account, walletAddress)) {
+    throw new Error("Conecte novamente a carteira para criar uma sala.");
+  }
+
+  const factory = await getFactoryAddress();
+  const { request } = await publicClient.simulateContract({
+    address: factory,
+    abi: factoryAbi,
+    functionName: "createClassroom",
+    account,
+  });
+  const hash = await walletClient(provider).writeContract(request);
+  const receipt = await publicClient.waitForTransactionReceipt({ hash });
+  if (receipt.status !== "success") throw new Error("A transação de criação da sala foi revertida.");
+
+  const creation = parseEventLogs({
+    abi: factoryAbi,
+    eventName: "ClassroomCreated",
+    logs: receipt.logs,
+  }).find((log) => isAddressEqual(log.address, factory) && isAddressEqual(log.args.player, account));
+  if (!creation) throw new Error("A transação foi confirmada, mas o evento ClassroomCreated está ausente.");
+
+  return creation.args.classroom;
+}
+
+export async function resolveActiveRoom(search: string) {
   const walletAddress = await restoreConnectedWallet();
   if (!walletAddress) throw new Error("Conecte a carteira para abrir a sala.");
   const roomFromUrl = new URLSearchParams(search).get("room");
-  const target = roomFromUrl ?? readStorage("sessionStorage", ROOM_KEY);
-  const rooms = await listRooms(walletAddress);
-  const room = rooms.find(
+  const target = roomFromUrl ?? readSession(ROOM_KEY);
+  const factory = await getFactoryAddress();
+  const rooms = await readRooms(factory, walletAddress);
+  const selected = rooms.find(
     ({ contractAddress }) => contractAddress.toLowerCase() === target?.toLowerCase(),
-  ) ?? rooms[0];
-  return { room, walletAddress };
+  );
+  if (roomFromUrl !== null && !selected) throw new Error("A sala do link não pertence à carteira conectada.");
+
+  const room = selected ?? rooms[0];
+  if (!room) throw new Error("Crie uma sala em Minhas Salas para entrar na arena.");
+  return { room, walletAddress, factory };
+}
+
+export async function getRoomWallet(walletAddress: Address, signal: AbortSignal) {
+  signal.throwIfAborted();
+  const provider = window.ethereum;
+  const account = await restoreConnectedWallet();
+  signal.throwIfAborted();
+  if (!provider || provider !== window.ethereum || !account || !isAddressEqual(account, walletAddress)
+      || getConnectedWallet()?.toLowerCase() !== walletAddress.toLowerCase()) {
+    throw new Error("A conta ou rede mudou. Reconecte a carteira para operar a sala.");
+  }
+  return walletClient(provider);
 }

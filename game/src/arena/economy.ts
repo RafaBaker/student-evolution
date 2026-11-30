@@ -1,65 +1,44 @@
-export const STUDENT_COST = 1;
-export const MILLI_ETH_PER_RAM = 1;
+import { formatUnits, maxUint256, parseUnits } from "viem";
 
-export interface Balance {
-  ram: number;
-  milliEth: number;
+export const MULTIPLIER_SCALE = 100n;
+
+export interface ExchangeQuote {
+  rate: bigint;
+  tokenScale: bigint;
+  liquidity: bigint;
 }
 
-export function formatEth(milliEth: number): string {
-  return `${(milliEth / 1000).toFixed(3)} ETH`;
+export function formatAmount(value: bigint, decimals: number) {
+  return formatUnits(value, decimals).replace(".", ",");
 }
 
-export function getSwapQuote(input: string, ramBalance: number) {
-  const raw = input.trim();
-  if (!raw) return { amount: 0, milliEth: 0, error: "" };
+export function levelName(level: number) {
+  return ["Estudante", "Estagiário", "Sênior"][level - 1] ?? `Nível ${level}`;
+}
 
-  const amount = Number(raw);
-  if (!Number.isFinite(amount) || amount <= 0) {
-    return { amount: 0, milliEth: 0, error: "Informe uma quantidade maior que zero." };
+export function quoteWei(amount: bigint, { rate, tokenScale }: ExchangeQuote) {
+  return amount * rate / tokenScale;
+}
+
+export function swapAmountError(amount: bigint, balance: bigint, quote: ExchangeQuote) {
+  if (amount <= 0n) return "Informe uma quantidade maior que zero.";
+  if (amount > balance) return "Saldo de RAM insuficiente para essa troca.";
+  if (amount * quote.rate > maxUint256) return "O valor informado excede o limite da troca.";
+  const eth = quoteWei(amount, quote);
+  if (eth === 0n) return "O valor informado rende menos de 1 wei.";
+  if (eth > quote.liquidity) return "Liquidez insuficiente para essa troca.";
+  return "";
+}
+
+export function getSwapQuote(input: string, decimals: number, balance: bigint, quote: ExchangeQuote) {
+  const normalized = input.trim().replace(",", ".");
+  if (!normalized) return { amount: 0n, eth: 0n, error: "" };
+  if (!/^(?:\d+(?:\.\d*)?|\.\d+)$/.test(normalized)) {
+    return { amount: 0n, eth: 0n, error: "Informe uma quantidade válida de RAM." };
   }
-  if (!Number.isSafeInteger(amount)) {
-    return { amount: 0, milliEth: 0, error: "Digite um valor inteiro de RAM." };
+  if ((normalized.split(".")[1]?.length ?? 0) > decimals) {
+    return { amount: 0n, eth: 0n, error: `Use até ${decimals} casas decimais.` };
   }
-
-  return {
-    amount,
-    milliEth: amount * MILLI_ETH_PER_RAM,
-    error: amount > ramBalance ? "Saldo de RAM insuficiente para essa troca." : "",
-  };
-}
-
-export function createArenaEconomy() {
-  let balance: Balance = { ram: 0, milliEth: 0 };
-
-  return {
-    getBalance: () => balance,
-    collect(amount: number) {
-      balance = { ...balance, ram: balance.ram + amount };
-      return balance;
-    },
-    buyStudent(spawnStudent: () => void) {
-      if (balance.ram < STUDENT_COST) return null;
-
-      const previousBalance = balance;
-      balance = { ...balance, ram: balance.ram - STUDENT_COST };
-      try {
-        spawnStudent();
-      } catch (error) {
-        balance = previousBalance;
-        throw error;
-      }
-      return balance;
-    },
-    swap(input: string) {
-      const quote = getSwapQuote(input, balance.ram);
-      if (!quote.amount || quote.error) return null;
-
-      balance = {
-        ram: balance.ram - quote.amount,
-        milliEth: balance.milliEth + quote.milliEth,
-      };
-      return { balance, amount: quote.amount, milliEth: quote.milliEth };
-    },
-  };
+  const amount = parseUnits(normalized, decimals);
+  return { amount, eth: quoteWei(amount, quote), error: swapAmountError(amount, balance, quote) };
 }

@@ -1,188 +1,220 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useLocation } from "react-router";
-import exchangeIcon from "../../exchange-svgrepo-com.svg";
-import { resolveActiveRoom, shortenAddress } from "../room-service";
+import { shortenAddress } from "../room-service";
 import { ArenaCanvas } from "./ArenaCanvas";
-import type { ArenaCounts, ArenaEvents } from "./ArenaCanvas";
-import { createArenaEconomy, formatEth, STUDENT_COST } from "./economy";
 import { SwapDialog } from "./SwapDialog";
+import type { SwapFeedback } from "./SwapDialog";
+import {
+  arenaActionError,
+  claimRoomRewards,
+  mergeRoomStudents,
+  swapRoomRam,
+  usesPendingClaims,
+} from "./arena-service";
+import type { ArenaRoom, ArenaSnapshot, TransactionScope } from "./arena-service";
+import { formatAmount, levelName } from "./economy";
+import { useArenaState } from "./useArenaState";
 import "../styles/arena.css";
 
-type ActiveRoom = Awaited<ReturnType<typeof resolveActiveRoom>>;
+type Action = "claim" | "merge" | "swap";
+const WAITING_FOR_BLOCK = "Aguardando o próximo bloco";
+const rosterLabels = ["Estudantes", "Estagiários", "Sêniores"];
+const rosterIds = ["student-count", "intern-count", "senior-count"];
 
-function formatCountdown(seconds: number | null): string {
-  if (seconds === null) return "--:--";
-  const minutes = Math.floor(seconds / 60).toString().padStart(2, "0");
-  return `${minutes}:${(seconds % 60).toString().padStart(2, "0")}`;
+interface ArenaMatchProps {
+  room: ArenaRoom;
+  snapshot: ArenaSnapshot;
+  estimate: bigint;
+  production?: { amount: bigint };
+  error: string;
+  refresh: TransactionScope["onReceipt"];
 }
 
-function ArenaMatch() {
-  const [economy] = useState(createArenaEconomy);
-  const [balance, setBalance] = useState(economy.getBalance);
-  const [counts, setCounts] = useState<ArenaCounts>({ student: 0, intern: 0, senior: 0, tokens: 0 });
-  const [countdown, setCountdown] = useState<number | null>(null);
-  const [spawnStudent, setSpawnStudent] = useState<(() => void) | null>(null);
-  const [status, setStatus] = useState("");
+function ArenaMatch({ room, snapshot, estimate, production, error, refresh }: ArenaMatchProps) {
   const [loadError, setLoadError] = useState(false);
+  const [busy, setBusy] = useState<Action>();
+  const [feedback, setFeedback] = useState<{ action: Action } & SwapFeedback>();
   const [swapOpen, setSwapOpen] = useState(false);
+  const [receiptBlock, setReceiptBlock] = useState(0n);
+  const lifetime = useRef<AbortController>(undefined);
+  const running = useRef(false);
 
-  const events = useMemo<ArenaEvents>(() => ({
-    onCounts: setCounts,
-    onCountdown: setCountdown,
-    onCollect: (amount) => setBalance(economy.collect(amount)),
-    onEvolution: setStatus,
-    onReady: (spawn) => setSpawnStudent(() => spawn),
-  }), [economy]);
-
-  const handleLoadError = useCallback((error: unknown) => {
-    console.error(error);
-    setLoadError(true);
+  useEffect(() => {
+    const controller = new AbortController();
+    lifetime.current = controller;
+    return () => controller.abort();
   }, []);
 
-  function buy() {
-    if (!spawnStudent) return;
+  const { decimals, lastLevel } = room;
+  const updating = snapshot.blockNumber < receiptBlock;
+  const unavailable = Boolean(error) || updating;
+  const canClaim = snapshot.pending > 0n || (usesPendingClaims && estimate > 0n);
+  const waitingForBlock = !usesPendingClaims && snapshot.pending === 0n && estimate > 0n && !error;
+
+  async function run<T>(
+    action: Action,
+    work: (scope: TransactionScope) => Promise<T>,
+    outcome: (result: T) => SwapFeedback,
+  ): Promise<T | undefined> {
+    const signal = lifetime.current?.signal;
+    if (!signal || signal.aborted || running.current || unavailable) return undefined;
+    running.current = true;
+    setBusy(action);
+    setFeedback({ action, text: "Consultando a rede…" });
+
     try {
-      const updated = economy.buyStudent(spawnStudent);
-      if (updated) {
-        setBalance(updated);
-        setStatus(`Estudante comprado por ${STUDENT_COST} RAM!`);
-      }
-    } catch {
-      setStatus("Não foi possível criar o estudante.");
+      const result = await work({
+        signal,
+        onStatus(text) {
+          if (!signal.aborted) setFeedback({ action, text });
+        },
+        onReceipt(blockNumber, resetProduction) {
+          if (signal.aborted) return;
+          setReceiptBlock(blockNumber);
+          refresh(blockNumber, resetProduction);
+        },
+      });
+      if (signal.aborted) return undefined;
+      setFeedback({ action, ...outcome(result) });
+      return result;
+    } catch (cause) {
+      if (!signal.aborted) setFeedback({ action, kind: "error", text: arenaActionError(cause) });
+      return undefined;
+    } finally {
+      running.current = false;
+      if (!signal.aborted) setBusy(undefined);
     }
   }
 
-  function swap(amount: string) {
-    const result = economy.swap(amount);
-    if (result) {
-      setBalance(result.balance);
-      setStatus(`Troca realizada · −${result.amount} RAM / +${formatEth(result.milliEth)}`);
-    }
-    return result;
+  function claim() {
+    void run("claim", (scope) => claimRoomRewards(room, scope), (amount) => amount === undefined
+      ? { text: WAITING_FOR_BLOCK }
+      : { kind: "success", text: `${formatAmount(amount, decimals)} RAM creditados na carteira.` });
   }
+
+  const inlineFeedback = swapOpen && feedback?.action === "swap" ? undefined : feedback;
 
   return (
     <main className="main-layout">
       <div className="game-column">
-        <section className="hud" aria-label="Status da carteira fictícia e emissão de tokens">
-          <div className="wallet-group">
-            <div className="hud-card">
-              <span className="hud-label">Carteira do Jogo (Fictícia)</span>
-              <div className="wallet-balances">
-                <span id="wallet-balance" className="hud-value hud-value--wallet">{balance.ram} RAM</span>
-                <span id="wallet-eth-balance" className="hud-value--eth">{formatEth(balance.milliEth)}</span>
-              </div>
-            </div>
-            <button
-              className="swap-trigger-btn"
-              type="button"
-              data-tooltip="Trocar RAM por ETH"
-              aria-label="Trocar RAM por ETH"
-              aria-haspopup="dialog"
-              onClick={() => setSwapOpen(true)}
-            >
-              <img src={exchangeIcon} alt="" className="swap-btn-icon" />
-            </button>
+        <section className="hud" aria-label="Produção de RAM da sala">
+          <div className="hud-card">
+            <span className="hud-label">RAM produzido (estimativa)</span>
+            <span id="pending-rewards" className="hud-value">{formatAmount(estimate, decimals)} RAM</span>
           </div>
           <div className="hud-card">
-            <span className="hud-label">Próximo Token</span>
-            <span id="token-countdown" className="hud-value">{formatCountdown(countdown)}</span>
+            <span className="hud-label">RAM por segundo</span>
+            <span className="hud-value">{formatAmount(snapshot.rate, decimals + 2)} RAM/s</span>
           </div>
           <div className="hud-card">
-            <span className="hud-label">Na Arena</span>
-            <span id="arena-tokens" className="hud-value">{counts.tokens}</span>
+            <span className="hud-label">Multiplicador da sala</span>
+            <span className="hud-value">{formatAmount(snapshot.multiplier, 2)}×</span>
+          </div>
+          <div className="hud-card">
+            <span className="hud-label">RAM na carteira</span>
+            <span className="hud-value hud-value--wallet">{formatAmount(snapshot.balance, decimals)} RAM</span>
           </div>
         </section>
-        <ArenaCanvas events={events} onError={handleLoadError} />
-        {loadError ? <p role="alert">Não foi possível iniciar o jogo.</p> : null}
-        {!spawnStudent && !loadError ? <p role="status">Carregando o jogo…</p> : null}
-        <p className="controls">
-          Arraste dois personagens do mesmo nível para evoluí-los. Clique nos tokens
-          quadrados para coletar RAM.
-        </p>
+        <ArenaCanvas
+          roster={snapshot.roster}
+          blockNumber={snapshot.blockNumber}
+          lastLevel={lastLevel}
+          production={production}
+          canMerge={!busy && !unavailable && !swapOpen}
+          onMerge={(level) => run("merge", (scope) => mergeRoomStudents(room, level, scope), ({ level: evolved }) => ({
+            kind: "success", text: `Fusão confirmada. Evolução para ${levelName(evolved)}.`,
+          }))}
+          onError={(cause) => {
+            console.error(cause);
+            setLoadError(true);
+          }}
+        />
+        {loadError ? <p role="alert">Não foi possível iniciar a arena.</p> : (
+          <p className="controls">Arraste um personagem sobre outro do mesmo nível para fundir a dupla.</p>
+        )}
       </div>
-      <aside className="shop" aria-label="Loja do jogo">
-        <h2 className="shop-title">Loja</h2>
-        <div className="shop-item">
-          <div className="shop-item-header">
-            <span className="shop-item-name">Estudante</span>
-            <span className="shop-price">{STUDENT_COST} RAM</span>
-          </div>
-          <button
-            className="shop-btn"
-            type="button"
-            disabled={!spawnStudent || balance.ram < STUDENT_COST}
-            onClick={buy}
-          >
-            Comprar Estudante ({STUDENT_COST} RAM)
-          </button>
-        </div>
-        <p className="shop-status" aria-live="polite">{status}</p>
+      <aside className="shop" aria-label="Personagens e operações da sala">
         <div className="roster">
-          <span className="roster-title">Personagens na Arena</span>
-          <div className="roster-row">
-            <span>Estudantes (2 min)</span>
-            <span id="student-count" className="roster-count">{counts.student}</span>
-          </div>
-          <div className="roster-row">
-            <span>Estagiários (1 min)</span>
-            <span id="intern-count" className="roster-count">{counts.intern}</span>
-          </div>
-          <div className="roster-row">
-            <span>Sêniores (30 s)</span>
-            <span id="senior-count" className="roster-count">{counts.senior}</span>
-          </div>
+          <span className="roster-title">Personagens na arena</span>
+          {snapshot.roster.map((count, index) => (
+            <div className="roster-row" key={index}>
+              <span>{rosterLabels[index] ?? levelName(index + 1)}</span>
+              <span className="roster-count" id={rosterIds[index]}>{count.toString()}</span>
+            </div>
+          ))}
         </div>
+        <button type="button" className="shop-btn" onClick={claim} disabled={Boolean(busy) || unavailable || !canClaim}>
+          Coletar RAM
+        </button>
+        {waitingForBlock && inlineFeedback?.text !== WAITING_FOR_BLOCK ? (
+          <p className="shop-status" role="status">{WAITING_FOR_BLOCK}</p>
+        ) : null}
+        <button type="button" className="shop-btn" disabled={Boolean(busy) || unavailable} onClick={() => {
+          setFeedback(undefined);
+          setSwapOpen(true);
+        }}>
+          Trocar RAM por ETH
+        </button>
+        {inlineFeedback ? (
+          <p className={`shop-status swap-feedback--${inlineFeedback.kind ?? "pending"}`} role="status">
+            {inlineFeedback.text}
+          </p>
+        ) : null}
       </aside>
-      <SwapDialog open={swapOpen} balance={balance} onDismiss={() => setSwapOpen(false)} onSwap={swap} />
+      {swapOpen ? (
+        <SwapDialog
+          decimals={decimals}
+          balance={snapshot.balance}
+          quote={"quote" in snapshot.exchange ? snapshot.exchange.quote : undefined}
+          error={error || ("error" in snapshot.exchange ? snapshot.exchange.error : "")}
+          busy={busy === "swap"}
+          updating={updating}
+          feedback={feedback?.action === "swap" ? feedback : undefined}
+          onEdit={() => setFeedback(undefined)}
+          onDismiss={() => setSwapOpen(false)}
+          onSwap={(amount) => run("swap", (scope) => swapRoomRam(room, amount, scope), (eth) => ({
+            kind: "success", text: `Você recebeu ${formatAmount(eth, 18)} ETH.`,
+          }))}
+        />
+      ) : null}
     </main>
   );
 }
 
-function ArenaRoom({ search }: { search: string }) {
-  const [activeRoom, setActiveRoom] = useState<ActiveRoom>();
-  const [error, setError] = useState(false);
-
-  useEffect(() => {
-    let active = true;
-    void resolveActiveRoom(search).then((selection) => {
-      if (active) setActiveRoom(selection);
-    }).catch(() => {
-      if (active) setError(true);
-    });
-    return () => {
-      active = false;
-    };
-  }, [search]);
+function ArenaRoomView({ search }: { search: string }) {
+  const { room, snapshot, estimate, production, error, refresh } = useArenaState(search);
 
   return (
     <div className="arena-page">
       <header className="arena-header">
         <Link to="/salas" className="back-rooms-link">← Voltar para Salas</Link>
         <h1>Student Evolution</h1>
-        {activeRoom ? (
+        {room ? (
           <div className="session-badges">
             <span className="session-pill">
-              Sala: <strong id="active-room-badge" title={activeRoom.room.contractAddress}>
-                {activeRoom.room.name} ({shortenAddress(activeRoom.room.contractAddress)})
+              Sala <strong id="active-room-badge" title={room.room.contractAddress}>
+                {room.room.name} ({shortenAddress(room.room.contractAddress)})
               </strong>
             </span>
             <span className="session-pill">
-              Conta: <strong title={activeRoom.walletAddress}>{shortenAddress(activeRoom.walletAddress)}</strong>
+              Conta <strong title={room.walletAddress}>{shortenAddress(room.walletAddress)}</strong>
             </span>
           </div>
         ) : null}
       </header>
-      {activeRoom ? <ArenaMatch /> : (
-        <p className="route-status" role={error ? "alert" : "status"}>
-          {error ? "Não foi possível abrir a sala." : "Carregando sala…"}
-        </p>
-      )}
+      {room && snapshot ? (
+        <ArenaMatch {...{ room, snapshot, estimate, production, error, refresh }} />
+      ) : null}
+      {error ? (
+        <p className="route-status" role="alert">{snapshot ? `Estimativa pausada. ${error}` : error}</p>
+      ) : !snapshot ? (
+        <p className="route-status" role="status">Carregando sala…</p>
+      ) : null}
     </div>
   );
 }
 
 export default function ArenaPage() {
   const { search } = useLocation();
-  return <ArenaRoom key={search} search={search} />;
+  return <ArenaRoomView key={search} search={search} />;
 }

@@ -24,7 +24,6 @@ export function LoginPage() {
   return (
     <div className="login-page">
       <main className="login-card" aria-labelledby="login-title">
-        <span className="sim-badge">Salas simuladas</span>
         <div className="characters-showcase" aria-hidden="true">
           <div className="sprite-preview sprite-preview--student" />
           <span className="evolution-arrow">→</span>
@@ -34,8 +33,7 @@ export function LoginPage() {
         </div>
         <h1 id="login-title">Student Evolution</h1>
         <p className="login-desc">
-          Conecte sua carteira para visualizar suas salas instanciadas e evoluir seus
-          personagens gerando tokens <strong>RAM</strong>.
+          Conecte sua carteira para criar salas e acompanhar a produção de <strong>RAM</strong>.
         </p>
         <button id="connect-wallet-btn" className="connect-btn" type="button" disabled={connecting} onClick={enter}>
           {connecting ? "Conectando carteira…" : "Conectar Carteira"}

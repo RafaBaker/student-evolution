@@ -1,57 +1,60 @@
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import exchangeIcon from "../../exchange-svgrepo-com.svg";
-import { formatEth, getSwapQuote, MILLI_ETH_PER_RAM } from "./economy";
-import type { Balance } from "./economy";
+import { formatAmount, getSwapQuote } from "./economy";
+import type { ExchangeQuote } from "./economy";
 
-interface SwapDialogProps {
-  open: boolean;
-  balance: Balance;
-  onDismiss: () => void;
-  onSwap: (amount: string) => { amount: number; milliEth: number } | null;
+export interface SwapFeedback {
+  text: string;
+  kind?: "error" | "success";
 }
 
-export function SwapDialog({ open, balance, onDismiss, onSwap }: SwapDialogProps) {
+interface SwapDialogProps {
+  balance: bigint;
+  decimals: number;
+  quote?: ExchangeQuote;
+  error?: string;
+  busy: boolean;
+  updating: boolean;
+  feedback?: SwapFeedback;
+  onDismiss: () => void;
+  onEdit: () => void;
+  onSwap: (amount: bigint) => Promise<bigint | undefined>;
+}
+
+export function SwapDialog({
+  balance, decimals, quote, error, busy, updating, feedback, onDismiss, onEdit, onSwap,
+}: SwapDialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const [amount, setAmount] = useState("");
-  const [feedback, setFeedback] = useState<{ text: string; kind: "error" | "success" }>();
-  const quote = getSwapQuote(amount, balance.ram);
-  const message = quote.error ? { text: quote.error, kind: "error" } : feedback;
+  const preview = quote ? getSwapQuote(amount, decimals, balance, quote) : undefined;
+  const validation = error || preview?.error;
+  const message = busy || feedback?.kind === "success" ? feedback : validation
+    ? { text: validation, kind: "error" } : feedback;
+  const canSwap = Boolean(preview?.amount) && !validation && !busy && !updating;
 
   useEffect(() => {
     const dialog = dialogRef.current;
-    if (!open || !dialog) return;
+    if (!dialog) return;
     dialog.showModal();
     inputRef.current?.focus();
     return () => dialog.close();
-  }, [open]);
+  }, []);
 
   function dismiss() {
-    setFeedback(undefined);
-    onDismiss();
+    if (!busy) onDismiss();
   }
 
-  function useMax() {
-    if (balance.ram === 0) {
-      setAmount("");
-      setFeedback({ text: "Você ainda não possui RAM disponível para trocar.", kind: "error" });
-      return;
-    }
-    setAmount(String(balance.ram));
-    setFeedback(undefined);
-    inputRef.current?.focus();
+  function edit(value: string) {
+    setAmount(value);
+    onEdit();
   }
 
-  function submit(event: FormEvent<HTMLFormElement>) {
+  async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const result = onSwap(amount);
-    if (!result) return;
-    setAmount("");
-    setFeedback({
-      text: `Troca concluída! ${result.amount} RAM por ${formatEth(result.milliEth)}.`,
-      kind: "success",
-    });
+    if (!preview || !canSwap) return;
+    if (await onSwap(preview.amount) !== undefined) setAmount("");
   }
 
   return (
@@ -76,22 +79,18 @@ export function SwapDialog({ open, balance, onDismiss, onSwap }: SwapDialogProps
             </span>
             Trocar RAM por ETH
           </h2>
-          <button className="swap-close-btn" type="button" aria-label="Fechar janela de troca" onClick={dismiss}>
+          <button className="swap-close-btn" type="button" aria-label="Fechar janela de troca" disabled={busy} onClick={dismiss}>
             ×
           </button>
         </div>
         <div className="swap-info-box">
           <div className="swap-info-row">
             <span>Saldo RAM disponível</span>
-            <span className="swap-info-value swap-info-value--ram">{balance.ram} RAM</span>
-          </div>
-          <div className="swap-info-row">
-            <span>Saldo ETH na carteira</span>
-            <span className="swap-info-value swap-info-value--eth">{formatEth(balance.milliEth)}</span>
+            <span className="swap-info-value swap-info-value--ram">{formatAmount(balance, decimals)} RAM</span>
           </div>
           <div className="swap-info-row">
             <span>Cotação RAM/ETH</span>
-            <span className="swap-info-value">1 RAM = {formatEth(MILLI_ETH_PER_RAM)}</span>
+            <span className="swap-info-value">{quote ? `1 RAM = ${formatAmount(quote.rate, 18)} ETH` : "Indisponível"}</span>
           </div>
         </div>
         <form className="swap-form" noValidate onSubmit={submit}>
@@ -103,29 +102,27 @@ export function SwapDialog({ open, balance, onDismiss, onSwap }: SwapDialogProps
               id="swap-ram-input"
               ref={inputRef}
               className="swap-input"
-              type="number"
-              min="1"
-              step="1"
-              max={Math.max(1, balance.ram)}
-              inputMode="numeric"
+              type="text"
+              inputMode="decimal"
               placeholder="Digite a quantidade de RAM"
               value={amount}
-              onChange={(event) => {
-                setAmount(event.currentTarget.value);
-                setFeedback(undefined);
-              }}
+              disabled={busy}
+              onChange={(event) => edit(event.currentTarget.value)}
             />
-            <button className="swap-max-btn" type="button" onClick={useMax}>Máx</button>
+            <button className="swap-max-btn" type="button" disabled={busy || balance === 0n} onClick={() => {
+              edit(formatAmount(balance, decimals));
+              inputRef.current?.focus();
+            }}>Máx</button>
           </div>
           <div className="swap-preview">
             <span>Você receberá</span>
-            <strong>{formatEth(quote.milliEth)}</strong>
+            <strong>{preview ? `${formatAmount(preview.eth, 18)} ETH` : "—"}</strong>
           </div>
-          <button className="shop-btn" type="submit" disabled={!quote.amount || Boolean(quote.error)}>
-            Confirmar Troca
+          <button className="shop-btn" type="submit" disabled={!canSwap}>
+            Confirmar troca
           </button>
         </form>
-        <p id="swap-feedback" className={`swap-feedback${message ? ` swap-feedback--${message.kind}` : ""}`} aria-live="polite">
+        <p id="swap-feedback" className={`swap-feedback${message?.kind ? ` swap-feedback--${message.kind}` : ""}`} role="status">
           {message?.text}
         </p>
       </div>

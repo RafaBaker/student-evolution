@@ -88,6 +88,14 @@ O Ignition imprime os endereços e os grava em `ignition/deployments/<deployment
 
 Para ler uma sala específica, use o endereço do clone retornado por `getClassrooms()` ou emitido em `ClassroomCreated`. Configure o frontend com os endereços da mesma rede selecionada em `VITE_NETWORK`, que aceita `hardhat` para desenvolvimento local e `sepolia` para a rede de testes.
 
+O frontend carrega a `CFactory` do registro padrão do Ignition para a rede selecionada. Com o nó local ligado e o deploy em `chain-31337`, inicie o jogo e abra `http://localhost:3000` no navegador com a MetaMask.
+
+```bash
+VITE_NETWORK=hardhat npm run game -- --host localhost
+```
+
+O frontend também carrega o `RAMExchange` do registro do Ignition da rede selecionada. Para um deploy com ID personalizado, configure `VITE_FACTORY_ADDRESS` e `VITE_EXCHANGE_ADDRESS` com os endereços registrados para a Factory e o Exchange. A variável opcional `VITE_RPC_URL` permite usar outro RPC público. Passe as mesmas variáveis a `npm run game:build` ao gerar o site para publicação.
+
 ## 4. Depositar mais liquidez no RAMExchange
 
 Use a conta `admin` do Exchange e substitua `0xEnderecoDoRAMExchange` pelo endereço registrado pelo Ignition.

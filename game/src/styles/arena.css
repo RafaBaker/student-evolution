@@ -90,7 +90,7 @@
 .hud {
   width: 100%;
   display: grid;
-  grid-template-columns: 1.65fr 0.9fr 0.75fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
 }
 
@@ -127,6 +127,7 @@
   font-size: 1.15rem;
   font-weight: 700;
   color: #f8fafc;
+  overflow-wrap: anywhere;
 }
 
 .wallet-balances {
@@ -441,6 +442,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 8px;
   font-size: 0.88rem;
   color: #94a3b8;
 }
@@ -448,6 +450,9 @@
 .swap-info-value {
   font-weight: 700;
   color: #f8fafc;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  text-align: right;
 }
 
 .swap-info-value--ram {

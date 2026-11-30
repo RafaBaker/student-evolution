@@ -1,53 +1,55 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useEffectEvent, useRef } from "react";
 
-export interface ArenaCounts {
-  student: number;
-  intern: number;
-  senior: number;
-  tokens: number;
+type ArenaGame = ReturnType<typeof import("./scene.js").createArena>;
+
+export interface ArenaSceneState {
+  roster: readonly bigint[];
+  blockNumber: bigint;
+  lastLevel: number;
+  canMerge: boolean;
+  production?: { amount: bigint };
 }
 
-export interface ArenaEvents {
-  onCounts: (counts: ArenaCounts) => void;
-  onCountdown: (seconds: number | null) => void;
-  onCollect: (amount: number) => void;
-  onEvolution: (message: string) => void;
-  onReady: (spawnStudent: () => void) => void;
-}
+export type MergeRequest = (level: number) => Promise<{ level: number; blockNumber: bigint } | undefined>;
 
 let pendingDestruction: Promise<void> | undefined;
 
-export function ArenaCanvas({ events, onError }: { events: ArenaEvents; onError: (error: unknown) => void }) {
+export function ArenaCanvas({
+  roster, blockNumber, lastLevel, canMerge, production, onMerge, onError,
+}: ArenaSceneState & { onMerge: MergeRequest; onError: (error: unknown) => void }) {
   const container = useRef<HTMLDivElement>(null);
+  const game = useRef<ArenaGame>(undefined);
+  const getState = useEffectEvent(() => ({ roster, blockNumber, lastLevel, canMerge, production }));
+  const requestMerge = useEffectEvent(onMerge);
+  const reportError = useEffectEvent(onError);
 
   useEffect(() => {
     const parent = container.current;
     if (!parent) return;
-
     let active = true;
-    let game: ReturnType<typeof import("./scene.js").createArena> | undefined;
 
     // Phaser removes its canvas on the next frame. A new visit waits for that teardown.
     void Promise.all([import("./scene.js"), pendingDestruction])
       .then(([{ createArena }]) => {
         if (!active) return;
-        game = createArena(parent, {
-          onCounts: (counts) => { if (active) events.onCounts(counts); },
-          onCountdown: (seconds) => { if (active) events.onCountdown(seconds); },
-          onCollect: (amount) => { if (active) events.onCollect(amount); },
-          onEvolution: (message) => { if (active) events.onEvolution(message); },
-          onReady: (spawnStudent) => { if (active) events.onReady(spawnStudent); },
-        });
+        game.current = createArena(parent, { state: getState(), onMerge: (level) => requestMerge(level) });
       })
       .catch((error: unknown) => {
-        if (active) onError(error);
+        if (active) reportError(error);
       });
 
     return () => {
       active = false;
-      if (game) pendingDestruction = game.destroy();
+      if (game.current) {
+        pendingDestruction = game.current.destroy();
+        game.current = undefined;
+      }
     };
-  }, [events, onError]);
+  }, []);
+
+  useEffect(() => {
+    game.current?.update({ roster, blockNumber, lastLevel, canMerge, production });
+  }, [roster, blockNumber, lastLevel, canMerge, production]);
 
   return <div id="game-container" ref={container} />;
 }
