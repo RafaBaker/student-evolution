@@ -1,110 +1,96 @@
 # Guia de deploy — RAM Evolution
 
-O projeto usa **Hardhat 3 + viem** para implantar os contratos localmente e na rede de testes **Sepolia**. Cada script pode ser executado separadamente.
-
-- [`scripts/deploy-classrooms.ts`](scripts/deploy-classrooms.ts) implanta a `CFactory` e a registra no `RAMToken`. O construtor da Factory cria a implementação de `Classroom` e guarda seu endereço em `template()`. Cada sala do jogador é um clone criado ao chamar `CFactory.createClassroom()`.
-- [`scripts/deploy-ram.ts`](scripts/deploy-ram.ts) implanta o `RAMToken` e o `RAMExchange`. O Exchange usa a interface Solidity `IRAMToken` para chamar o token.
-
----
+O módulo [RamEvolution.ts](ignition/modules/RamEvolution.ts) usa **Hardhat Ignition** para implantar um `RAMToken` compartilhado pela `CFactory` e pelo `RAMExchange`. O módulo registra a Factory no token, envia a liquidez inicial ao Exchange e registra o endereço da implementação de `Classroom` criada pelo construtor da Factory. Cada jogador cria o clone da sua sala ao chamar `CFactory.createClassroom()`.
 
 ## Pré-requisitos
 
-Use uma versão do Node.js compatível com Hardhat 3. O deploy local foi validado com Node.js 26. Na raiz do projeto, instale as dependências e compile os contratos.
+Use uma versão do Node.js compatível com Hardhat 3. O deploy local foi validado com Node.js 26. Instale as dependências na raiz do projeto. O comando `ignition deploy` compila os contratos com o perfil `production`.
 
 ```bash
 npm install
-npm run build
 ```
 
----
+## Parâmetros do módulo
 
-## 1. Deploy Local
+O arquivo [parameters.example.json](ignition/parameters.example.json) contém valores de exemplo para o módulo `RAMEvolution`. Passe o arquivo ao Ignition com `--parameters`. Escreva valores grandes como strings com sufixo `n` para conservar a precisão.
 
-Existem duas formas de fazer o deploy localmente.
+| Parâmetro | Unidade | Valor de exemplo |
+| --- | --- | --- |
+| `productionRates` | Unidades mínimas de RAM por aluno por segundo, na ordem dos níveis a partir do nível 1 | `0.01`, `0.03` e `0.08` RAM/s |
+| `rateWeiPerToken` | Wei por RAM inteiro | `1000` wei/RAM |
+| `initialLiquidityWei` | Wei enviados ao Exchange no deploy | `0.001` ETH |
 
-Informe `RAM_PRODUCTION_RATES` ao implantar a Factory. Cada valor indica quantos RAM um aluno produz por segundo, na ordem dos níveis a partir do nível 1. A lista deve conter de 2 a 255 taxas positivas. Os comandos abaixo usam `0.01,0.03` como exemplo para os níveis 1 e 2. Use os valores definidos pelo grupo no deploy compartilhado.
+O token tem 18 casas decimais. Por exemplo, `0.01` RAM/s corresponde a `"10000000000000000n"`. A Factory aceita de 2 a 255 taxas positivas. Use três para habilitar os três níveis do jogo. A taxa do Exchange deve ser positiva, e a liquidez inicial pode ser `"0n"`.
 
-### Opção A — Rede simulada temporária (mais rápida)
-
-Cada comando usa uma rede em memória que é encerrada ao final da execução.
-
-```bash
-RAM_PRODUCTION_RATES=0.01,0.03 npx hardhat run scripts/deploy-classrooms.ts --network hardhatMainnet
-npm run deploy:ram
-```
-
-Quando `RAM_TOKEN_ADDRESS` é omitido, o script de salas cria um `RAMToken` com a Factory na mesma execução.
-
-### Opção B — Nó local (`localhost`)
+## 1. Deploy no nó local
 
 Use o mesmo nó para manter os contratos disponíveis ao frontend e a outros scripts. O RPC fica em `http://127.0.0.1:8545`, com chain ID `31337`.
 
-1. Em um terminal, inicie o nó local do Hardhat.
+1. Se o nó estiver desligado, inicie-o em um terminal.
 
    ```bash
    npx hardhat node --network hardhatMainnet --hostname 127.0.0.1 --port 8545
    ```
 
-2. Em um **segundo terminal**, implante o `RAMToken` e o `RAMExchange`. Use o endereço de `RAMToken` impresso pelo primeiro comando como `RAM_TOKEN_ADDRESS` no segundo. Os scripts usam a mesma conta local para implantar o token e registrar a Factory.
+2. Em outro terminal, implante os contratos com o Ignition.
 
    ```bash
-   npm run deploy:ram:local
-   RAM_TOKEN_ADDRESS=0xEnderecoDoRAMToken RAM_PRODUCTION_RATES=0.01,0.03 \
-     npx hardhat run scripts/deploy-classrooms.ts --network localhost
+   npx hardhat ignition deploy ignition/modules/RamEvolution.ts \
+     --network localhost --parameters ignition/parameters.example.json
    ```
 
-Mantenha o primeiro terminal aberto enquanto usar os contratos. Para encerrar o nó, pressione `Ctrl+C` no terminal em que ele está rodando. Ao reiniciar o nó, repita o deploy, pois o estado da rede local é mantido em memória.
+Mantenha o nó ligado enquanto usar os contratos. Para retomar o mesmo deploy no mesmo nó, repita o comando com o mesmo arquivo de parâmetros e o mesmo ID de deploy. Ao iniciar um nó novo, o estado da rede começa vazio. Use um novo ID de deploy, acrescentando, por exemplo, `--deployment-id local-02` ao comando. Nesse caso, os endereços serão gravados em `ignition/deployments/local-02/`.
 
----
+Para testar o módulo em uma rede temporária, use o comando abaixo. Os contratos ficam disponíveis durante a execução do comando.
 
-## 2. Deploy na Rede Sepolia
+```bash
+npx hardhat ignition deploy ignition/modules/RamEvolution.ts \
+  --network hardhatMainnet --parameters ignition/parameters.example.json
+```
 
-Para fazer o deploy na testnet **Sepolia**, separe os dados abaixo.
+## 2. Deploy em Sepolia
 
-1. Uma **URL RPC da Sepolia** (ex.: Alchemy, Infura ou outro provedor RPC).
-2. A **chave privada** de uma carteira de testes com saldo em **Sepolia ETH** para pagar o gás e, ao implantar o `RAMExchange`, a liquidez inicial configurada.
-
-> **Atenção:** Nunca use a chave privada de uma carteira com fundos reais e nunca faça commit de chaves privadas no Git.
-
-### Passo 1 — Configurar `SEPOLIA_RPC_URL` e `SEPOLIA_PRIVATE_KEY`
-
-O arquivo `hardhat.config.ts` usa `configVariable` para ler essas duas credenciais. Você pode configurá-las de duas maneiras:
-
-#### Forma 1: Hardhat Keystore (recomendado)
-
-Armazena os valores criptografados localmente, sem expor a chave privada no histórico do terminal:
+Use uma URL RPC da Sepolia e uma carteira de testes com saldo em **Sepolia ETH** para pagar o gás e a liquidez inicial. Configure `SEPOLIA_RPC_URL` e `SEPOLIA_PRIVATE_KEY` no keystore do Hardhat.
 
 ```bash
 npx hardhat keystore set SEPOLIA_RPC_URL
 npx hardhat keystore set SEPOLIA_PRIVATE_KEY
 ```
 
-*(Você pode listar as chaves cadastradas com `npx hardhat keystore list`.)*
-
-#### Forma 2: Variáveis de ambiente na sessão do terminal
+Também é possível exportar as duas variáveis no terminal que executará o deploy. Mantenha as credenciais da carteira de testes fora do Git e das variáveis públicas `VITE_*`.
 
 ```bash
 export SEPOLIA_RPC_URL="https://eth-sepolia.g.alchemy.com/v2/SUA_API_KEY"
 export SEPOLIA_PRIVATE_KEY="0xSUA_CHAVE_PRIVADA"
 ```
 
-### Passo 2 — Executar o deploy na Sepolia
-
-Implante o token e o Exchange primeiro. Depois use a mesma conta admin e o endereço de `RAMToken` impresso pelo primeiro comando para registrar a Factory nesse token. Cada token aceita uma configuração de Factory de confiança.
+Copie os parâmetros de exemplo e ajuste as taxas e a liquidez no arquivo de Sepolia antes de implantar.
 
 ```bash
-npm run deploy:ram:sepolia
-RAM_TOKEN_ADDRESS=0xEnderecoDoRAMToken RAM_PRODUCTION_RATES=0.01,0.03 \
-  npx hardhat run scripts/deploy-classrooms.ts --network sepolia
+cp ignition/parameters.example.json ignition/parameters.sepolia.json
 ```
 
-### Endereços após o deploy
+```bash
+npx hardhat ignition deploy ignition/modules/RamEvolution.ts \
+  --network sepolia --parameters ignition/parameters.sepolia.json
+```
 
-Em qualquer rede, o script de salas imprime os endereços da `CFactory` e da implementação de `Classroom`. Use o endereço da `CFactory` para criar, listar e operar salas. O evento `ClassroomCreated` informa o endereço de cada clone criado. O script de RAM imprime os endereços do `RAMToken` e do `RAMExchange`, além dos parâmetros do Exchange. Guarde os endereços junto da rede em que foram implantados.
+## 3. Endereços para o frontend
 
-## 3. Depositar mais liquidez no RAMExchange (opcional)
+O Ignition imprime os endereços e os grava em `ignition/deployments/<deployment-id>/deployed_addresses.json`. Com o ID padrão, a pasta é `chain-31337` no nó local e `chain-11155111` em Sepolia.
 
-Caso queira enviar mais ETH para o `RAMExchange` após o deploy (na Sepolia ou em `localhost`), use o script auxiliar `scripts/deposit-liquidity.ts` com a conta `admin`:
+| Chave no arquivo de endereços | Uso |
+| --- | --- |
+| `RAMEvolution#CFactory` | Criar, listar e operar salas |
+| `RAMEvolution#RAMToken` | Consultar saldo de RAM e aprovar gastos |
+| `RAMEvolution#RAMExchange` | Cotar e executar a troca de RAM por ETH |
+| `RAMEvolution#ClassroomImplementation` | Referência da implementação criada pela Factory |
+
+Para ler uma sala específica, use o endereço do clone retornado por `getClassrooms()` ou emitido em `ClassroomCreated`. Configure o frontend com os endereços da mesma rede selecionada em `VITE_NETWORK`, que aceita `hardhat` para desenvolvimento local e `sepolia` para a rede de testes.
+
+## 4. Depositar mais liquidez no RAMExchange
+
+Use a conta `admin` do Exchange e substitua `0xEnderecoDoRAMExchange` pelo endereço registrado pelo Ignition.
 
 ```bash
 # Na Sepolia
@@ -117,51 +103,3 @@ RAM_EXCHANGE_ADDRESS=0xEnderecoDoRAMExchange \
 LIQUIDITY_ETH=0.05 \
 npx hardhat run scripts/deposit-liquidity.ts --network localhost
 ```
-
----
-
-## 4. Variáveis opcionais do deploy de RAM
-
-O script `scripts/deploy-ram.ts` funciona mesmo sem nenhuma variável de ambiente extra, usando valores padrão fixos. Porém, você pode personalizar o deploy definindo qualquer combinação das variáveis opcionais abaixo:
-
-| Variável | O que controla | Valor padrão | Formato / Exemplo |
-| --- | --- | --- | --- |
-| `RAM_RATE_WEI_PER_TOKEN` | Taxa de conversão em **wei** por **1 RAM inteiro** (`10^18` unidades base), passada ao `constructor` do `RAMExchange`. Deve ser `> 0`. | `1000` | Número inteiro em wei (ex.: `5000` ou `100000000000000`) |
-| `RAM_INITIAL_LIQUIDITY_ETH` | Quantidade inicial de **ETH** enviada no `constructor` (`payable`) do `RAMExchange` como liquidez inicial. Pode ser `0`. | `0.001` | Valor decimal em ETH (ex.: `0`, `0.05`, `1`) |
-| `RAM_AUTHORIZED_SALAS` | Endereços que serão autorizados logo após o deploy via `RAMToken.setSalasAutorizadas(sala, true)`. | *(nenhum)* | Endereços separados por vírgula (ex.: `0xabc...,0xdef...`) |
-
-### Como passar essas variáveis
-
-Você pode informar apenas as variáveis que quiser alterar (as omitidas continuam usando o valor padrão). O mesmo formato funciona para deploy local, `localhost` e `sepolia`.
-
-#### Exemplo 1 — Definindo direto no comando (inline)
-
-```bash
-# Deploy local simulado com taxa, liquidez e salas customizadas
-RAM_RATE_WEI_PER_TOKEN=5000 \
-RAM_INITIAL_LIQUIDITY_ETH=0.05 \
-RAM_AUTHORIZED_SALAS=0x70997970C51812dc3A010C7d01b50e0d17dc79C8,0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC \
-npm run deploy:ram
-```
-
-```bash
-# Deploy na Sepolia sem enviar liquidez inicial em ETH
-RAM_RATE_WEI_PER_TOKEN=10000 \
-RAM_INITIAL_LIQUIDITY_ETH=0 \
-npm run deploy:ram:sepolia
-```
-
-#### Exemplo 2 — Exportando antes de rodar o comando
-
-```bash
-export RAM_RATE_WEI_PER_TOKEN=5000
-export RAM_INITIAL_LIQUIDITY_ETH=0.02
-export RAM_AUTHORIZED_SALAS="0x70997970C51812dc3A010C7d01b50e0d17dc79C8"
-
-npm run deploy:ram:local
-```
-
-> **Dica:** Se você exportou variáveis na sessão e quiser voltar aos valores padrão depois, basta removê-las com:
-> ```bash
-> unset RAM_RATE_WEI_PER_TOKEN RAM_INITIAL_LIQUIDITY_ETH RAM_AUTHORIZED_SALAS
-> ```
