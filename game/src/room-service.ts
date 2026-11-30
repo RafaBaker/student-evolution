@@ -1,3 +1,7 @@
+import { createWalletClient, custom, SwitchChainError, type EIP1193Provider } from "viem";
+import { hardhat, sepolia } from "viem/chains";
+import "viem/window";
+
 const FACTORY_KEY = "student_evolution_mock_factory_v1";
 const WALLET_KEY = "student_evolution_connected_wallet_v1";
 const ROOM_KEY = "student_evolution_selected_room_v1";
@@ -19,6 +23,37 @@ export interface Room {
 
 interface FactoryState {
   roomsByOwner: Record<string, Room[]>;
+}
+
+const network = import.meta.env.VITE_NETWORK ?? "hardhat";
+
+if (network !== "hardhat" && network !== "sepolia") {
+  throw new Error(`Rede inválida: ${network}`);
+}
+
+const gameChain = network === "sepolia" ? sepolia : hardhat;
+
+function walletClient(provider: EIP1193Provider) {
+  return createWalletClient({
+    chain: gameChain,
+    transport: custom(provider),
+  });
+}
+
+async function ensureGameNetwork(client: ReturnType<typeof walletClient>) {
+  if ((await client.getChainId()) === gameChain.id) return;
+
+  try {
+    await client.switchChain({ id: gameChain.id });
+  } catch (error) {
+    if (!(error instanceof SwitchChainError)) throw error;
+    await client.addChain({ chain: gameChain });
+    await client.switchChain({ id: gameChain.id });
+  }
+
+  if ((await client.getChainId()) !== gameChain.id) {
+    throw new Error(`Selecione a rede ${gameChain.name} (${gameChain.id}) na carteira.`);
+  }
 }
 
 type StorageName = "localStorage" | "sessionStorage";
@@ -90,9 +125,45 @@ export function getConnectedWallet(): string | null {
 }
 
 export async function connect(): Promise<{ address: string }> {
-  ensureRooms(loadFactoryState(), DEFAULT_WALLET);
-  writeStorage("sessionStorage", WALLET_KEY, DEFAULT_WALLET);
-  return { address: DEFAULT_WALLET };
+  const provider = window.ethereum;
+  if (!provider) throw new Error("Abra o jogo em um navegador com MetaMask.");
+
+  const client = walletClient(provider);
+  const accounts = await client.requestAddresses();
+  if (accounts.length === 0) {
+    throw new Error("A carteira não disponibilizou nenhuma conta.");
+  }
+  await ensureGameNetwork(client);
+
+  const [address] = await client.getAddresses();
+  if (!address) {
+    throw new Error(`A carteira não disponibilizou nenhuma conta na rede ${gameChain.name}.`);
+  }
+
+  if (getConnectedWallet()?.toLowerCase() !== address.toLowerCase()) {
+    writeStorage("sessionStorage", ROOM_KEY, null);
+  }
+  writeStorage("sessionStorage", WALLET_KEY, address);
+  return { address };
+}
+
+export async function restoreConnectedWallet(): Promise<string | null> {
+  const saved = getConnectedWallet();
+  const provider = window.ethereum;
+  if (!saved || !provider) return null;
+
+  const client = walletClient(provider);
+  const [[address], chainId] = await Promise.all([
+    client.getAddresses(),
+    client.getChainId(),
+  ]);
+
+  if (address?.toLowerCase() !== saved.toLowerCase() || chainId !== gameChain.id) {
+    disconnect();
+    return null;
+  }
+
+  return address;
 }
 
 export function disconnect() {

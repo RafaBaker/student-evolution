@@ -1,11 +1,10 @@
 import { useState } from "react";
 import { useNavigate } from "react-router";
-import { connect, getConnectedWallet, shortenAddress } from "./room-service";
+import { connect } from "./room-service";
 import "./styles/login.css";
 
 export function LoginPage() {
   const navigate = useNavigate();
-  const [wallet] = useState(getConnectedWallet);
   const [connecting, setConnecting] = useState(false);
   const [error, setError] = useState("");
 
@@ -15,8 +14,9 @@ export function LoginPage() {
     try {
       await connect();
       navigate("/salas");
-    } catch {
-      setError("Não foi possível conectar a carteira simulada.");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Não foi possível conectar a carteira.");
+    } finally {
       setConnecting(false);
     }
   }
@@ -24,7 +24,7 @@ export function LoginPage() {
   return (
     <div className="login-page">
       <main className="login-card" aria-labelledby="login-title">
-        <span className="sim-badge">Modo Simulação</span>
+        <span className="sim-badge">Salas simuladas</span>
         <div className="characters-showcase" aria-hidden="true">
           <div className="sprite-preview sprite-preview--student" />
           <span className="evolution-arrow">→</span>
@@ -38,10 +38,10 @@ export function LoginPage() {
           personagens gerando tokens <strong>RAM</strong>.
         </p>
         <button id="connect-wallet-btn" className="connect-btn" type="button" disabled={connecting} onClick={enter}>
-          {connecting ? "Conectando carteira (simulação)…" : "Conectar Carteira"}
+          {connecting ? "Conectando carteira…" : "Conectar Carteira"}
         </button>
         <p id="login-status" className="login-status" aria-live="polite">
-          {error || (wallet ? `Sessão simulada disponível (${shortenAddress(wallet)}). Clique para entrar.` : "")}
+          {error}
         </p>
       </main>
     </div>
