@@ -1,12 +1,13 @@
 import { lazy, StrictMode, Suspense, useEffect } from "react";
 import { createRoot } from "react-dom/client";
-import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from "react-router";
+import { BrowserRouter, HashRouter, Navigate, Route, Routes, useLocation, useNavigate } from "react-router";
 import { LoginPage } from "./LoginPage";
 import { watchWalletSession } from "./room-service";
 import { RoomsPage } from "./RoomsPage";
 import "./styles/base.css";
 
 const ArenaPage = lazy(() => import("./arena/ArenaPage"));
+const Router = import.meta.env.BASE_URL === "/" ? BrowserRouter : HashRouter;
 
 function LegacyRedirect({ pathname }: { pathname: string }) {
   const { search, hash } = useLocation();
@@ -26,7 +27,7 @@ function WalletChanges() {
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <BrowserRouter>
+    <Router>
       <WalletChanges />
       <Routes>
         <Route path="/" element={<LoginPage />} />
@@ -44,6 +45,6 @@ createRoot(document.getElementById("root")!).render(
         <Route path="/arena.html" element={<LegacyRedirect pathname="/arena" />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
-    </BrowserRouter>
+    </Router>
   </StrictMode>,
 );

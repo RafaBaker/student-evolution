@@ -88,13 +88,31 @@ O Ignition imprime os endereços e os grava em `ignition/deployments/<deployment
 
 Para ler uma sala específica, use o endereço do clone retornado por `getClassrooms()` ou emitido em `ClassroomCreated`. Configure o frontend com os endereços da mesma rede selecionada em `VITE_NETWORK`, que aceita `hardhat` para desenvolvimento local e `sepolia` para a rede de testes.
 
-O frontend carrega a `CFactory` do registro padrão do Ignition para a rede selecionada. Com o nó local ligado e o deploy em `chain-31337`, inicie o jogo e abra `http://localhost:3000` no navegador com a MetaMask.
+O frontend carrega a `CFactory` e o `RAMExchange` do registro padrão do Ignition para a rede selecionada. Para um deploy com ID personalizado, configure `VITE_FACTORY_ADDRESS` e `VITE_EXCHANGE_ADDRESS` com os endereços registrados para a Factory e o Exchange. A variável opcional `VITE_RPC_URL` permite usar outro RPC público. Passe as mesmas variáveis a `npm run game:build` ao gerar o site para publicação.
+
+### Rodar o jogo no nó local
+
+Com o nó local ligado e o deploy em `chain-31337`, inicie o jogo e abra `http://localhost:3000` no navegador com a MetaMask.
 
 ```bash
 VITE_NETWORK=hardhat npm run game -- --host localhost
 ```
 
-O frontend também carrega o `RAMExchange` do registro do Ignition da rede selecionada. Para um deploy com ID personalizado, configure `VITE_FACTORY_ADDRESS` e `VITE_EXCHANGE_ADDRESS` com os endereços registrados para a Factory e o Exchange. A variável opcional `VITE_RPC_URL` permite usar outro RPC público. Passe as mesmas variáveis a `npm run game:build` ao gerar o site para publicação.
+### Testar o jogo na Sepolia
+
+1. Após o deploy com o ID padrão, confira `ignition/deployments/chain-11155111/deployed_addresses.json` e inicie o frontend. Só o site roda em `localhost`. As leituras e transações usam a Sepolia, então o nó local do Hardhat pode ficar desligado.
+
+   ```bash
+   VITE_NETWORK=sepolia npm run game -- --host localhost
+   ```
+
+   Se usou um ID personalizado, leia os endereços em `ignition/deployments/<deployment-id>/deployed_addresses.json` e passe `VITE_FACTORY_ADDRESS` e `VITE_EXCHANGE_ADDRESS` junto com `VITE_NETWORK=sepolia`.
+
+2. Na MetaMask, habilite a exibição das redes de teste e selecione **Sepolia** (chain ID `11155111`). Use uma conta de jogador com Sepolia ETH para pagar o gás de criar sala, fundir, coletar, aprovar e trocar. Essa conta pode ser diferente da carteira que fez o deploy. Abra `http://localhost:3000` e clique em **Conectar Carteira**. [Como exibir redes de teste na MetaMask](https://support.metamask.com/configure/networks/how-to-view-testnets-in-metamask/)
+
+3. Em **Minhas Salas**, crie uma sala, recarregue a página e reabra a mesma sala para confirmar que ela foi registrada. Arraste um dos dois estudantes iniciais sobre o outro, confirme a fusão e confira que surgiu um estudante de nível 2. Aguarde a produção, clique em **Coletar RAM** e confirme que o saldo de RAM da carteira aumentou.
+
+4. Clique em **Trocar RAM por ETH** e escolha uma quantidade dentro do saldo que renda pelo menos 1 wei na cotação exibida. Confirme a aprovação do token se for solicitada e, em seguida, a transação de troca. Confira o valor recebido e a redução do saldo de RAM. A troca depende da reserva de Sepolia ETH do Exchange. Se faltar liquidez, siga a [seção 4](#4-depositar-mais-liquidez-no-ramexchange).
 
 ## 4. Depositar mais liquidez no RAMExchange
 
@@ -111,3 +129,50 @@ RAM_EXCHANGE_ADDRESS=0xEnderecoDoRAMExchange \
 LIQUIDITY_ETH=0.05 \
 npx hardhat run scripts/deposit-liquidity.ts --network localhost
 ```
+
+## 5. Publicar uma nova versão sem perder acesso às salas existentes
+
+Publique a V2 em paralelo com a V1. Cada sala é um clone que continua ligado à implementação de `Classroom` e à Factory que a criou. Assim, as salas antigas mantêm seus estudantes, seu multiplicador e suas recompensas na V1. A nova Factory cria salas com a lógica da V2.
+
+### Definir o que precisa de um novo deploy
+
+- **Mudança só no frontend.** Gere um novo build com os endereços atuais. A arena já usa os contratos existentes para fusão, coleta e troca.
+- **Mudança só no `RAMExchange`.** Use um módulo Ignition que implante apenas o novo Exchange, passando o endereço do `RAMToken` atual ao construtor. Configure a liquidez do novo Exchange e altere apenas `VITE_EXCHANGE_ADDRESS`. O saldo de RAM continua no mesmo token. Cada jogador autoriza o novo Exchange na primeira troca, pois a autorização é por endereço. O Exchange atual oferece depósito e pagamento de trocas, sem função para sacar a reserva e transferi-la à nova versão.
+- **Mudança em `Classroom` ou `CFactory`.** Implante uma nova Factory para criar a implementação de `Classroom` atualizada. O módulo `RamEvolution.ts` também implanta um novo `RAMToken` e um novo `RAMExchange` quando executado com um novo ID. Os dois tokens têm saldos distintos, mesmo que compartilhem o símbolo `RAM`. Para compartilhar a moeda da V1, resolva a emissão antes de publicar. O token atual aceita configurar `trustedFactory` uma única vez. A autorização manual via `setSalasAutorizadas` é por sala e dispensa a verificação de destinatário usada com a Factory confiável.
+
+### Implantar uma V2 completa com o Ignition
+
+1. Guarde no Git o código, os parâmetros e o diretório do deploy V1 em `ignition/deployments/`. Com o código novo, rode `npx hardhat test`. Faça o primeiro deploy da V2 no mesmo nó local da V1 e mantenha o nó ligado para preservar as salas do teste.
+
+   ```bash
+   npx hardhat ignition deploy ignition/modules/RamEvolution.ts \
+     --network localhost \
+     --deployment-id local-v2 \
+     --parameters ignition/parameters.example.json
+   ```
+
+2. Valide as duas versões localmente. Abra uma sala V1 com progresso e confirme que ainda pode coletar RAM. Na V2, crie uma sala e teste fusão, coleta e troca. Use `VITE_NETWORK=hardhat` e os endereços de cada versão ao iniciar o respectivo frontend.
+
+3. Em Sepolia, use as credenciais já descritas na [seção 2](#2-deploy-em-sepolia). Copie `ignition/parameters.example.json` para `ignition/parameters.sepolia-v2.json`, mantenha a chave `RAMEvolution` e ajuste as taxas e a liquidez antes de implantar.
+
+   ```bash
+   npx hardhat ignition deploy ignition/modules/RamEvolution.ts \
+     --network sepolia \
+     --deployment-id sepolia-v2 \
+     --parameters ignition/parameters.sepolia-v2.json
+   ```
+
+   Os endereços ficam em `ignition/deployments/sepolia-v2/deployed_addresses.json`. Preserve também o diretório da V1. Para retomar um deploy interrompido, repita o comando com o mesmo ID e os mesmos parâmetros. [Documentação do Hardhat Ignition](https://hardhat.org/docs/guides/deployment/using-ignition)
+
+### Manter as duas versões acessíveis no frontend
+
+O frontend atual lista salas de uma Factory por build. Primeiro, publique a V2 em um endereço de teste e mantenha o link da V1 disponível para quem já tem salas. Use os endereços registrados como `RAMEvolution#CFactory` e `RAMEvolution#RAMExchange` no novo deploy e valide o fluxo em Sepolia antes de divulgar a V2.
+
+```bash
+VITE_NETWORK=sepolia \
+VITE_FACTORY_ADDRESS=0xEnderecoDaFactoryV2 \
+VITE_EXCHANGE_ADDRESS=0xEnderecoDoExchangeV2 \
+npm run game:build
+```
+
+Para exibir as duas versões no mesmo jogo, faça o frontend consultar as duas Factories, usar a Factory de origem nas operações de cada sala e selecionar um Exchange compatível com o token da sala. Levar o progresso da V1 para uma sala V2 exige uma migração própria para estudantes, multiplicador e recompensas pendentes.
