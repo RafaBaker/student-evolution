@@ -1,0 +1,52 @@
+{
+  "_format": "hh3-sol-build-info-1",
+  "id": "solc-0_8_34-145024087e24649ca806d1931a622cfbcfc5c934",
+  "solcVersion": "0.8.34",
+  "solcLongVersion": "0.8.34+commit.80d5c536",
+  "compilerType": "solc",
+  "toolVersions": {
+    "hardhat": "3.22.0"
+  },
+  "userSourceNameMap": {
+    "contracts/RAMExchange.sol": "project/contracts/RAMExchange.sol"
+  },
+  "input": {
+    "language": "Solidity",
+    "settings": {
+      "evmVersion": "osaka",
+      "optimizer": {
+        "enabled": true,
+        "runs": 200
+      },
+      "outputSelection": {
+        "*": {
+          "": [
+            "ast"
+          ],
+          "*": [
+            "abi",
+            "evm.bytecode.linkReferences",
+            "evm.bytecode.object",
+            "evm.bytecode.opcodes",
+            "evm.bytecode.sourceMap",
+            "evm.deployedBytecode.immutableReferences",
+            "evm.deployedBytecode.linkReferences",
+            "evm.deployedBytecode.object",
+            "evm.deployedBytecode.opcodes",
+            "evm.deployedBytecode.sourceMap",
+            "evm.methodIdentifiers"
+          ]
+        }
+      },
+      "remappings": []
+    },
+    "sources": {
+      "project/contracts/IRAMToken.sol": {
+        "content": "//SPDX-License-Identifier: UNLICENSED\npragma solidity ^0.8.34;\n\ninterface IRAMToken {\n    function decimals() external view returns (uint8);\n    function balanceOf(address _owner) external view returns (uint256 balance);\n    function allowance(address _owner, address _spender) external view returns (uint256 remaining);\n    function approve(address _spender, uint256 _value) external returns (bool success);\n    function transferFrom(address _from, address _to, uint256 _value) external returns (bool success);\n    function burn(uint256 _value) external;\n    function issueToken(address destinatario, uint256 qtd) external;\n}\n"
+      },
+      "project/contracts/RAMExchange.sol": {
+        "content": "//SPDX-License-Identifier: UNLICENSED\npragma solidity ^0.8.34;\n\nimport \"./IRAMToken.sol\";\n\n// This is the main building block for smart contracts.\ncontract RAMExchange{\n\n    address public admin;\n    IRAMToken public immutable methods;\n    uint256 public immutable rateWeiPerToken;\n    uint256 public immutable tokenScale;\n    uint256 public rateWei = 1000;\n\n    event LiquidezDepositada(address indexed remetente, uint256 valor);\n    event ExchangeRealizado(address indexed usuario, uint256 quantidadeRam, uint256 valorEth);\n\n    modifier verificaAcessoAdmin() {\n        require(msg.sender == admin, \"voce nao pode chamar esse metodo\");\n        _;\n    }\n\n    // parametros passado no script de deploy\n    constructor(address _ramTokenAddress, uint256 _rateWeiPerToken) payable {\n        require(_ramTokenAddress != address(0), \"Endereco do token invalido\");\n        require(_rateWeiPerToken > 0, \"Taxa invalida\");\n        admin = msg.sender;\n        methods = IRAMToken(_ramTokenAddress);\n        rateWeiPerToken = _rateWeiPerToken;\n        tokenScale = 10 ** uint256(methods.decimals());\n    }\n\n    // se precisar depositar mais eth para ajudar na liquidez, ver no deploy como fazer\n    function depositarLiquidez() external payable verificaAcessoAdmin {\n        require(msg.value > 0, \"Valor de ETH invalido\");\n        emit LiquidezDepositada(msg.sender, msg.value);\n    }\n\n    function changeRamForETH(uint256 qtd) public {\n        require(qtd > 0, \"Quantia invalida\");\n\n        uint256 ethAmount = (qtd * rateWeiPerToken) / tokenScale;\n        require(ethAmount > 0, \"Valor em ETH invalido\");\n\n        require(address(this).balance >= ethAmount, \"Liquidez insuficiente\");\n        require(\n            methods.allowance(msg.sender, address(this)) >= qtd,\n            \"Allowance insuficiente: faca approve no RAMToken antes\"\n        );\n\n        bool status = methods.transferFrom(msg.sender, address(this), qtd);\n        require(status, \"Nao foi possivel transferir os RAM's para o market\");\n\n        methods.burn(qtd);\n\n        (bool sent, ) = payable(msg.sender).call{value: ethAmount}(\"\");\n        require(sent, \"Falha ao enviar ETH para o usuario\");\n\n        emit ExchangeRealizado(msg.sender, qtd, ethAmount);\n    }\n\n}"
+      }
+    }
+  }
+}
