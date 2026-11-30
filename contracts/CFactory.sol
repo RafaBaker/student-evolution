@@ -55,6 +55,10 @@ contract CFactory {
         Classroom(classroom).mergeStudents(level);
     }
 
+    function upgradeClassroom(address classroom) external onlyClassroomOwner(classroom) {
+        Classroom(classroom).upgradeClassroom();
+    }
+
     function claimRewards(address classroom) external onlyClassroomOwner(classroom) returns (uint256 amount) {
         amount = Classroom(classroom).claimRewards();
         emit RAMClaimed(msg.sender, classroom, amount);

@@ -6,6 +6,10 @@ import {IClassroomFactory} from "./IClassroomFactory.sol";
 import {IRAMToken} from "./IRAMToken.sol";
 
 contract Classroom is Initializable {
+    uint256 private constant MULTIPLIER_SCALE = 100;
+    uint256 private constant UPGRADED_MULTIPLIER = 150;
+    uint256 public constant UPGRADE_PRICE = 10;
+
     uint256 public id;
     address public owner;
     address public factory;
@@ -16,10 +20,12 @@ contract Classroom is Initializable {
     IRAMToken public ramToken;
     uint256 public productionRate;
     uint256 private lastAccrual;
-    uint256 private accruedRewards;
+    uint256 private accruedScaledRewards; // Unidades mínimas de RAM multiplicadas por MULTIPLIER_SCALE.
+    uint256 public productionMultiplier;
 
     event StudentsMerged(address indexed player, uint8 oldLevel, uint8 newLevel);
     event PurchasedStudent(address indexed player, address classroom, uint level);
+    event ClassroomUpgraded(address indexed player, uint256 newMultiplier);
 
     modifier onlyFactory {
         require(
@@ -42,6 +48,7 @@ contract Classroom is Initializable {
         studentsPrice[1] = 10;
         studentsPrice[2] = 100;
         productionRate = uint256(IClassroomFactory(msg.sender).productionRates(_initialLevel)) * _initialCount;
+        productionMultiplier = MULTIPLIER_SCALE;
         lastAccrual = block.timestamp;
     }
 
@@ -59,15 +66,19 @@ contract Classroom is Initializable {
         emit StudentsMerged(owner, level, uint8(nextLevel));
     }
 
+    function effectiveProductionRate() public view returns (uint256) {
+        return productionRate * productionMultiplier / MULTIPLIER_SCALE;
+    }
+
     function pendingRewards() public view returns (uint256) {
-        return accruedRewards + productionRate * (block.timestamp - lastAccrual);
+        return _pendingScaledRewards() / MULTIPLIER_SCALE;
     }
 
     function claimRewards() external onlyFactory returns (uint256 amount) {
         _accrueRewards();
-        amount = accruedRewards;
+        amount = accruedScaledRewards / MULTIPLIER_SCALE;
         require(amount != 0, "Sem recompensas pendentes");
-        accruedRewards = 0;
+        accruedScaledRewards %= MULTIPLIER_SCALE;
         ramToken.issueToken(owner, amount);
     }
 
@@ -84,12 +95,23 @@ contract Classroom is Initializable {
 
     }
 
-    function updagradeClassroom() external onlyFactory {
-        
+    function upgradeClassroom() external onlyFactory {
+        require(productionMultiplier == MULTIPLIER_SCALE, "Sala ja melhorada");
+
+        _accrueRewards();
+        productionMultiplier = UPGRADED_MULTIPLIER;
+
+        ramToken.burn(UPGRADE_PRICE* (10 ** uint256(ramToken.decimals()))); // aqui ele queima o saldo da própria sala
+
+        emit ClassroomUpgraded(owner, productionMultiplier);
     }
 
     function _accrueRewards() internal {
-        accruedRewards = pendingRewards();
+        accruedScaledRewards = _pendingScaledRewards();
         lastAccrual = block.timestamp;
+    }
+
+    function _pendingScaledRewards() private view returns (uint256) {
+        return accruedScaledRewards + productionRate * productionMultiplier * (block.timestamp - lastAccrual);
     }
 }
