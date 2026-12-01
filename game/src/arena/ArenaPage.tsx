@@ -125,8 +125,11 @@ function ArenaMatch({ room, snapshot, estimate, production, error, refresh }: Ar
             <span className="hud-value">{formatAmount(snapshot.multiplier, 2)}×</span>
           </div>
           <div className="hud-card">
-            <span className="hud-label">RAM na carteira</span>
-            <span className="hud-value hud-value--wallet">{formatAmount(snapshot.balance, decimals)} RAM</span>
+            <span className="hud-label">Carteira</span>
+            <div className="wallet-balances">
+              <span className="hud-value hud-value--wallet">{formatAmount(snapshot.balance, decimals)} RAM</span>
+              <span className="hud-value--eth">{formatAmount(snapshot.ethBalance, 18)} ETH</span>
+            </div>
           </div>
         </section>
         <ArenaCanvas
@@ -195,6 +198,7 @@ function ArenaMatch({ room, snapshot, estimate, production, error, refresh }: Ar
         <SwapDialog
           decimals={decimals}
           balance={snapshot.balance}
+          ethBalance={snapshot.ethBalance}
           quote={"quote" in snapshot.exchange ? snapshot.exchange.quote : undefined}
           error={error || ("error" in snapshot.exchange ? snapshot.exchange.error : "")}
           busy={busy === "swap"}
@@ -202,8 +206,9 @@ function ArenaMatch({ room, snapshot, estimate, production, error, refresh }: Ar
           feedback={feedback?.action === "swap" ? feedback : undefined}
           onEdit={() => setFeedback(undefined)}
           onDismiss={() => setSwapOpen(false)}
-          onSwap={(amount) => run("swap", (scope) => swapRoomRam(room, amount, scope), (eth) => ({
-            kind: "success", text: `Você recebeu ${formatAmount(eth, 18)} ETH.`,
+          onSwap={(amount) => run("swap", (scope) => swapRoomRam(room, amount, scope), ({ ramAmount, ethAmount }) => ({
+            kind: "success",
+            text: `Troca confirmada! ${formatAmount(ramAmount, decimals)} RAM convertidos em ${formatAmount(ethAmount, 18)} ETH.`,
           }))}
         />
       ) : null}

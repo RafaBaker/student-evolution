@@ -39,11 +39,20 @@ export const classroomAbi = parseAbi([
   "event PurchasedStudent(address indexed player, address classroom, uint256 level)",
 ]);
 
+export const ramTokenAbi = parseAbi([
+  "function decimals() view returns (uint8)",
+  "function balanceOf(address owner) view returns (uint256)",
+  "function allowance(address owner, address spender) view returns (uint256)",
+  "function approve(address spender, uint256 value) returns (bool)",
+  "function transferFrom(address from, address to, uint256 value) returns (bool)",
+  "function burn(uint256 value)",
+]);
+
 export const exchangeAbi = parseAbi([
   "function methods() view returns (address)",
   "function rateWeiPerToken() view returns (uint256)",
   "function tokenScale() view returns (uint256)",
-  "function changeRamForETH(uint256 amount)",
+  "function changeRamForETH(uint256 qtd)",
   "event ExchangeRealizado(address indexed usuario, uint256 quantidadeRam, uint256 valorEth)",
 ]);
 

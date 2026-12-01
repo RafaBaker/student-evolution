@@ -11,6 +11,7 @@ export interface SwapFeedback {
 
 interface SwapDialogProps {
   balance: bigint;
+  ethBalance: bigint;
   decimals: number;
   quote?: ExchangeQuote;
   error?: string;
@@ -19,11 +20,11 @@ interface SwapDialogProps {
   feedback?: SwapFeedback;
   onDismiss: () => void;
   onEdit: () => void;
-  onSwap: (amount: bigint) => Promise<bigint | undefined>;
+  onSwap: (amount: bigint) => Promise<{ ramAmount: bigint; ethAmount: bigint; blockNumber: bigint } | undefined>;
 }
 
 export function SwapDialog({
-  balance, decimals, quote, error, busy, updating, feedback, onDismiss, onEdit, onSwap,
+  balance, ethBalance, decimals, quote, error, busy, updating, feedback, onDismiss, onEdit, onSwap,
 }: SwapDialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -89,8 +90,18 @@ export function SwapDialog({
             <span className="swap-info-value swap-info-value--ram">{formatAmount(balance, decimals)} RAM</span>
           </div>
           <div className="swap-info-row">
+            <span>Saldo ETH na carteira</span>
+            <span className="swap-info-value swap-info-value--eth">{formatAmount(ethBalance, 18)} ETH</span>
+          </div>
+          <div className="swap-info-row">
             <span>Cotação RAM/ETH</span>
             <span className="swap-info-value">{quote ? `1 RAM = ${formatAmount(quote.rate, 18)} ETH` : "Indisponível"}</span>
+          </div>
+          <div className="swap-info-row">
+            <span>Liquidez do Exchange</span>
+            <span className="swap-info-value swap-info-value--eth">
+              {quote ? `${formatAmount(quote.liquidity, 18)} ETH` : "Indisponível"}
+            </span>
           </div>
         </div>
         <form className="swap-form" noValidate onSubmit={submit}>
