@@ -74,9 +74,21 @@ class SquareArenaScene extends Phaser.Scene {
   }
 
   applyState(animate) {
-    const { roster, blockNumber, production } = this.state;
+    const { roster, blockNumber, production, purchase } = this.state;
     if (!this.pendingMerge && (this.mergeBlock === undefined || blockNumber >= this.mergeBlock)) {
-      this.reconcileRoster(roster, animate);
+      const hasNewPurchase = Boolean(
+        purchase && purchase !== this.lastPurchase && blockNumber >= purchase.blockNumber,
+      );
+      const spawned = this.reconcileRoster(roster, animate);
+      if (hasNewPurchase) {
+        this.lastPurchase = purchase;
+        const target =
+          spawned.findLast((character) => character.getData("level") === purchase.level) ??
+          this.characters.findLast((character) => character.getData("level") === purchase.level);
+        if (target) {
+          this.showFloatingText(target.x, target.y - 44, `+1 ${levelName(purchase.level)}`, "#4ade80");
+        }
+      }
     }
     if (production && production !== this.lastProduction) {
       this.lastProduction = production;
@@ -87,6 +99,7 @@ class SquareArenaScene extends Phaser.Scene {
   reconcileRoster(roster, animate) {
     const halfWidth = (CHARACTER_FRAME_WIDTH * CHARACTER_SCALE) / 2;
     const halfHeight = (CHARACTER_FRAME_HEIGHT * CHARACTER_SCALE) / 2;
+    const spawned = [];
     roster.forEach((count, index) => {
       const level = index + 1;
       const present = this.characters.filter((character) => character.getData("level") === level);
@@ -95,9 +108,12 @@ class SquareArenaScene extends Phaser.Scene {
       }
       while (present.length < count) {
         const { x, y } = this.findSpawnPosition(halfWidth, halfHeight);
-        present.push(this.createCharacter(level, x, y, animate));
+        const created = this.createCharacter(level, x, y, animate);
+        present.push(created);
+        spawned.push(created);
       }
     });
+    return spawned;
   }
 
   drawArenaBackground() {

@@ -13,6 +13,7 @@ import { getRoomWallet, resolveActiveRoom, roomErrorMessage } from "../room-serv
 import { swapAmountError } from "./economy";
 
 export const usesPendingClaims = gameChain.id === hardhat.id;
+export const PURCHASABLE_STUDENT_LEVEL = 1;
 
 export interface TransactionScope {
   signal: AbortSignal;
@@ -40,14 +41,20 @@ async function getLastLevel(factory: Address) {
 
 export async function resolveArenaRoom(search: string) {
   const selection = await resolveActiveRoom(search);
-  const [token, lastLevel] = await Promise.all([
+  const [token, lastLevel, studentPrice] = await Promise.all([
     publicClient.readContract({
       address: selection.room.contractAddress, abi: classroomAbi, functionName: "ramToken",
     }),
     getLastLevel(selection.factory),
+    publicClient.readContract({
+      address: selection.room.contractAddress,
+      abi: classroomAbi,
+      functionName: "studentsPrice",
+      args: [PURCHASABLE_STUDENT_LEVEL],
+    }),
   ]);
   const decimals = await publicClient.readContract({ address: token, abi: erc20Abi, functionName: "decimals" });
-  return { ...selection, token, decimals, tokenScale: 10n ** BigInt(decimals), lastLevel };
+  return { ...selection, token, decimals, tokenScale: 10n ** BigInt(decimals), lastLevel, studentPrice };
 }
 
 export type ArenaRoom = Awaited<ReturnType<typeof resolveArenaRoom>>;
@@ -159,6 +166,57 @@ export async function mergeRoomStudents(room: ArenaRoom, level: number, scope: T
   );
   if (!event) throw new Error("A fusão foi confirmada, mas o evento StudentsMerged está ausente.");
   return { level: event.args.newLevel, blockNumber: receipt.blockNumber };
+}
+
+async function validateStudentPurchase(room: ArenaRoom, level: number) {
+  const blockNumber = await publicClient.getBlockNumber({ cacheTime: 0 });
+  const classroomAddress = room.room.contractAddress;
+  const token = { address: room.token, abi: erc20Abi, blockNumber } as const;
+  const [price, balance, allowance] = await Promise.all([
+    publicClient.readContract({
+      address: classroomAddress, abi: classroomAbi, functionName: "studentsPrice", args: [level], blockNumber,
+    }),
+    publicClient.readContract({ ...token, functionName: "balanceOf", args: [room.walletAddress] }),
+    publicClient.readContract({ ...token, functionName: "allowance", args: [room.walletAddress, classroomAddress] }),
+  ]);
+  if (price <= 0n) throw new Error("Este nível não está disponível para compra.");
+  if (balance < price) throw new Error("Saldo de RAM insuficiente para comprar um estudante.");
+  return { classroomAddress, price, allowance };
+}
+
+export async function buyRoomStudent(room: ArenaRoom, level: number, scope: TransactionScope) {
+  const account = room.walletAddress;
+  const { classroomAddress, price, allowance } = await validateStudentPurchase(room, level);
+
+  if (allowance < price) {
+    const { request } = await publicClient.simulateContract({
+      address: room.token, abi: erc20Abi, functionName: "approve", args: [classroomAddress, price], account,
+    });
+    const wallet = await getRoomWallet(account, scope.signal);
+    scope.onStatus("Autorize o gasto de RAM na carteira.");
+    const hash = await wallet.writeContract(request);
+    const receipt = await receive(hash, scope);
+    scope.onReceipt(receipt.blockNumber);
+    await validateStudentPurchase(room, level);
+  }
+
+  const { request } = await publicClient.simulateContract({
+    address: room.factory, abi: factoryAbi, functionName: "buyStudent", args: [classroomAddress, level], account,
+  });
+  const wallet = await getRoomWallet(account, scope.signal);
+  scope.onStatus("Confirme a compra do estudante na carteira.");
+  const hash = await wallet.writeContract(request);
+  const receipt = await receive(hash, scope);
+  const event = parseEventLogs({ abi: classroomAbi, eventName: "PurchasedStudent", logs: receipt.logs }).find(
+    (log) =>
+      isAddressEqual(log.address, classroomAddress) &&
+      isAddressEqual(log.args.player, account) &&
+      isAddressEqual(log.args.classroom, classroomAddress) &&
+      log.args.level === BigInt(level),
+  );
+  scope.onReceipt(receipt.blockNumber);
+  if (!event) throw new Error("A compra foi confirmada, mas o evento PurchasedStudent está ausente.");
+  return { level: Number(event.args.level), price, blockNumber: receipt.blockNumber };
 }
 
 async function validateSwap(room: ArenaRoom, amount: bigint) {

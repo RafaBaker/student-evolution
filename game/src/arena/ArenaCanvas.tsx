@@ -8,6 +8,7 @@ export interface ArenaSceneState {
   lastLevel: number;
   canMerge: boolean;
   production?: { amount: bigint };
+  purchase?: { level: number; blockNumber: bigint };
 }
 
 export type MergeRequest = (level: number) => Promise<{ level: number; blockNumber: bigint } | undefined>;
@@ -15,11 +16,11 @@ export type MergeRequest = (level: number) => Promise<{ level: number; blockNumb
 let pendingDestruction: Promise<void> | undefined;
 
 export function ArenaCanvas({
-  roster, blockNumber, lastLevel, canMerge, production, onMerge, onError,
+  roster, blockNumber, lastLevel, canMerge, production, purchase, onMerge, onError,
 }: ArenaSceneState & { onMerge: MergeRequest; onError: (error: unknown) => void }) {
   const container = useRef<HTMLDivElement>(null);
   const game = useRef<ArenaGame>(undefined);
-  const getState = useEffectEvent(() => ({ roster, blockNumber, lastLevel, canMerge, production }));
+  const getState = useEffectEvent(() => ({ roster, blockNumber, lastLevel, canMerge, production, purchase }));
   const requestMerge = useEffectEvent(onMerge);
   const reportError = useEffectEvent(onError);
 
@@ -48,8 +49,8 @@ export function ArenaCanvas({
   }, []);
 
   useEffect(() => {
-    game.current?.update({ roster, blockNumber, lastLevel, canMerge, production });
-  }, [roster, blockNumber, lastLevel, canMerge, production]);
+    game.current?.update({ roster, blockNumber, lastLevel, canMerge, production, purchase });
+  }, [roster, blockNumber, lastLevel, canMerge, production, purchase]);
 
   return <div id="game-container" ref={container} />;
 }

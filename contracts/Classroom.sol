@@ -9,13 +9,14 @@ contract Classroom is Initializable {
     uint256 private constant MULTIPLIER_SCALE = 100;
     uint256 private constant UPGRADED_MULTIPLIER = 150;
     uint256 public constant UPGRADE_PRICE = 10;
+    uint256 public constant STUDENT_PRICE = 1;
 
     uint256 public id;
     address public owner;
     address public factory;
 
     mapping(uint8 => uint256) public studentsByLevel; // Guarda a quantidade de estudantes por nível
-    mapping (uint8 => uint8) public studentsPrice;    // Preço dos estudantes por nivel
+    mapping(uint8 => uint256) public studentsPrice;   // Preço dos estudantes por nível (em unidades mínimas de RAM)
 
     IRAMToken public ramToken;
     uint256 public productionRate;
@@ -43,10 +44,7 @@ contract Classroom is Initializable {
         factory = msg.sender;
         ramToken = IRAMToken(_ramToken);
         studentsByLevel[_initialLevel] = _initialCount;
-        // TODO modificar a lógica dos preços
-        studentsPrice[0] = 1;
-        studentsPrice[1] = 10;
-        studentsPrice[2] = 100;
+        studentsPrice[1] = STUDENT_PRICE * (10 ** uint256(ramToken.decimals()));
         productionRate = uint256(IClassroomFactory(msg.sender).productionRates(_initialLevel)) * _initialCount;
         productionMultiplier = MULTIPLIER_SCALE;
         lastAccrual = block.timestamp;
@@ -82,17 +80,29 @@ contract Classroom is Initializable {
         ramToken.issueToken(owner, amount);
     }
 
-    // Valida niveis, capacidade; calcula o preço; adiciona o estudante na sala
+    // Valida nível, saldo e allowance; cobra e queima RAM; adiciona o estudante na sala
     function buyStudent(uint8 level) external onlyFactory {
-        uint256 saldo = ramToken.balanceOf(address(this));
+        require(level == 1, "Apenas estudantes de nivel 1 podem ser comprados");
         uint256 preco = studentsPrice[level];
+        require(preco > 0, "Nivel nao disponivel para compra");
 
-        require(saldo >= preco, "Saldo insuficiente");
+        uint128 rate = IClassroomFactory(factory).productionRates(level);
+        require(rate != 0, "Nivel invalido");
+        require(ramToken.balanceOf(owner) >= preco, "Saldo insuficiente");
+        require(
+            ramToken.allowance(owner, address(this)) >= preco,
+            "Allowance insuficiente: faca approve no RAMToken antes"
+        );
 
-        ramToken.burn(preco);
+        _accrueRewards();
         studentsByLevel[level] += 1;
-        emit PurchasedStudent(owner, address(this), level);
+        productionRate += uint256(rate);
 
+        bool status = ramToken.transferFrom(owner, address(this), preco);
+        require(status, "Nao foi possivel transferir os RAM's para a sala");
+        ramToken.burn(preco);
+
+        emit PurchasedStudent(owner, address(this), level);
     }
 
     function upgradeClassroom() external onlyFactory {

@@ -22,6 +22,7 @@ export const factoryAbi = parseAbi([
   "function createClassroom() returns (address)",
   "function productionRates(uint256 level) view returns (uint128)",
   "function mergeStudents(address classroom, uint8 level)",
+  "function buyStudent(address classroom, uint8 level)",
   "function claimRewards(address classroom) returns (uint256)",
   "event ClassroomCreated(address indexed player, address indexed classroom)",
   "event RAMClaimed(address indexed player, address indexed classroom, uint256 amount)",
@@ -29,11 +30,13 @@ export const factoryAbi = parseAbi([
 
 export const classroomAbi = parseAbi([
   "function studentsByLevel(uint8 level) view returns (uint256)",
+  "function studentsPrice(uint8 level) view returns (uint256)",
   "function pendingRewards() view returns (uint256)",
   "function ramToken() view returns (address)",
   "function productionRate() view returns (uint256)",
   "function productionMultiplier() view returns (uint256)",
   "event StudentsMerged(address indexed player, uint8 oldLevel, uint8 newLevel)",
+  "event PurchasedStudent(address indexed player, address classroom, uint256 level)",
 ]);
 
 export const exchangeAbi = parseAbi([
