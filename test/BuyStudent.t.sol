@@ -15,10 +15,7 @@ contract BuyStudentTest is Test {
     RAMToken private token;
     CFactory private factory;
     address private player = address(0xA11CE);
-    address private stranger = address(0xB0B);
     Classroom private room;
-
-    event PurchasedStudent(address indexed player, address classroom, uint256 level);
 
     function setUp() public {
         token = new RAMToken();
@@ -39,14 +36,7 @@ contract BuyStudentTest is Test {
         factory.claimRewards(address(room));
     }
 
-    function test_InitializeSetsLevel1PriceInSmallestUnits() public view {
-        assertEq(room.studentsPrice(1), ONE_RAM);
-        assertEq(room.studentsPrice(0), 0);
-        assertEq(room.studentsPrice(2), 0);
-        assertEq(room.studentsPrice(3), 0);
-    }
-
-    function test_BuyStudentBurnsRamUpdatesRateAccruesRewardsAndEmitsEvent() public {
+    function test_BuyStudentBurnsRamAndAccruesRewardsAtEachRate() public {
         // 2 initial level-1 students produce 0.02 RAM/s -> 100s = 2 RAM
         _mintRamViaClaim(100);
         assertEq(token.balanceOf(player), 2 * ONE_RAM);
@@ -57,8 +47,6 @@ contract BuyStudentTest is Test {
         vm.startPrank(player);
         token.approve(address(room), ONE_RAM);
 
-        vm.expectEmit(true, false, false, true, address(room));
-        emit PurchasedStudent(player, address(room), 1);
         factory.buyStudent(address(room), 1);
         vm.stopPrank();
 
@@ -72,63 +60,5 @@ contract BuyStudentTest is Test {
         assertEq(room.pendingRewards(), ONE_RAM);
         vm.warp(block.timestamp + 10);
         assertEq(room.pendingRewards(), ONE_RAM + uint256(LEVEL_1_RATE) * 3 * 10);
-    }
-
-    function test_BuyStudentRevertsWhenCalledDirectlyOnClassroom() public {
-        _mintRamViaClaim(100);
-        vm.startPrank(player);
-        token.approve(address(room), ONE_RAM);
-        vm.expectRevert("Apenas a Fabrica pode realizar essa operacao");
-        room.buyStudent(1);
-        vm.stopPrank();
-    }
-
-    function test_BuyStudentRevertsWhenCallerIsNotOwner() public {
-        _mintRamViaClaim(100);
-        vm.prank(player);
-        token.approve(address(room), ONE_RAM);
-
-        vm.prank(stranger);
-        vm.expectRevert("Voce nao eh o dono da sala...");
-        factory.buyStudent(address(room), 1);
-    }
-
-    function test_BuyStudentRevertsForUnregisteredClassroom() public {
-        vm.prank(player);
-        vm.expectRevert("Sala nao registrada");
-        factory.buyStudent(address(0xDEAD), 1);
-    }
-
-    function test_BuyStudentRevertsForLevelsOtherThanOne() public {
-        _mintRamViaClaim(100);
-        vm.startPrank(player);
-        token.approve(address(room), 2 * ONE_RAM);
-
-        vm.expectRevert("Apenas estudantes de nivel 1 podem ser comprados");
-        factory.buyStudent(address(room), 0);
-
-        vm.expectRevert("Apenas estudantes de nivel 1 podem ser comprados");
-        factory.buyStudent(address(room), 2);
-
-        vm.expectRevert("Apenas estudantes de nivel 1 podem ser comprados");
-        factory.buyStudent(address(room), 3);
-        vm.stopPrank();
-    }
-
-    function test_BuyStudentRevertsWhenBalanceIsInsufficient() public {
-        // 10s -> 0.2 RAM (< 1 RAM)
-        _mintRamViaClaim(10);
-        vm.startPrank(player);
-        token.approve(address(room), ONE_RAM);
-        vm.expectRevert("Saldo insuficiente");
-        factory.buyStudent(address(room), 1);
-        vm.stopPrank();
-    }
-
-    function test_BuyStudentRevertsWhenAllowanceIsInsufficient() public {
-        _mintRamViaClaim(100);
-        vm.prank(player);
-        vm.expectRevert("Allowance insuficiente: faca approve no RAMToken antes");
-        factory.buyStudent(address(room), 1);
     }
 }

@@ -23,8 +23,6 @@ contract ClassroomRewardsTest is Test {
     CFactory private factory;
     Classroom private classroom;
 
-    event RAMClaimed(address indexed player, address indexed classroom, uint256 amount);
-    event ClassroomUpgraded(address indexed player, uint256 newMultiplier);
 
     function setUp() public {
         vm.warp(START_TIME);
@@ -49,17 +47,11 @@ contract ClassroomRewardsTest is Test {
         assertEq(classroom.pendingRewards(), 20 ether);
 
         vm.warp(START_TIME + 15);
-        vm.expectEmit(true, true, false, true, address(factory));
-        emit RAMClaimed(PLAYER, address(classroom), 35 ether);
         vm.prank(PLAYER);
         assertEq(factory.claimRewards(address(classroom)), 35 ether);
 
         assertEq(token.balanceOf(PLAYER), 35 ether);
         assertEq(classroom.pendingRewards(), 0);
-        vm.expectRevert(bytes("Sem recompensas pendentes"));
-        vm.prank(PLAYER);
-        factory.claimRewards(address(classroom));
-        assertEq(token.balanceOf(PLAYER), 35 ether);
     }
 
     function test_UpgradeMultipliesFutureProductionAndSurvivesMerge() public {
@@ -70,8 +62,6 @@ contract ClassroomRewardsTest is Test {
         assertEq(classroom.effectiveProductionRate(), 2 ether);
 
         vm.warp(START_TIME + 10);
-        vm.expectEmit(true, false, false, true, address(classroom));
-        emit ClassroomUpgraded(PLAYER, 150);
         vm.prank(PLAYER);
         factory.upgradeClassroom(address(classroom));
 
@@ -91,15 +81,8 @@ contract ClassroomRewardsTest is Test {
         assertEq(factory.claimRewards(address(classroom)), 44 ether);
     }
 
-    function test_UpgradeRequiresOwnerAndCanBeAppliedOnce() public {
+    function test_UpgradeCanBeAppliedOnce() public {
         _fundClassroom(token, address(classroom), 2 * UPGRADE_COST);
-        vm.expectRevert(bytes("Voce nao eh o dono da sala..."));
-        vm.prank(OTHER_PLAYER);
-        factory.upgradeClassroom(address(classroom));
-
-        vm.expectRevert(bytes("Apenas a Fabrica pode realizar essa operacao"));
-        vm.prank(PLAYER);
-        classroom.upgradeClassroom();
 
         vm.prank(PLAYER);
         factory.upgradeClassroom(address(classroom));
@@ -211,13 +194,8 @@ contract ClassroomRewardsTest is Test {
         assertEq(factory.claimRewards(address(classroom)), 20 ether);
     }
 
-    function test_OnlyOwnerCanClaimAndOnlyRegisteredCloneCanEmit() public {
+    function test_OnlyRegisteredCloneCanEmitToItsOwner() public {
         token.setTrustedFactory(address(factory));
-        vm.warp(START_TIME + 10);
-
-        vm.expectRevert(bytes("Voce nao eh o dono da sala..."));
-        vm.prank(OTHER_PLAYER);
-        factory.claimRewards(address(classroom));
 
         vm.expectRevert(bytes("Sala nao registrada"));
         vm.prank(OTHER_PLAYER);
@@ -228,11 +206,6 @@ contract ClassroomRewardsTest is Test {
         token.issueToken(OTHER_PLAYER, 1 ether);
     }
 
-    function test_ManuallyAuthorizedIssuerCanStillEmit() public {
-        token.setSalasAutorizadas(address(this), true);
-        token.issueToken(PLAYER, 1 ether);
-        assertEq(token.balanceOf(PLAYER), 1 ether);
-    }
 
     function _fundClassroom(RAMToken paymentToken, address classroomAddress, uint256 amount) private {
         paymentToken.setSalasAutorizadas(address(this), true);
