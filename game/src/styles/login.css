@@ -87,33 +87,6 @@
   line-height: 1.55;
 }
 
-.connect-btn {
-  width: 100%;
-  padding: 13px 18px;
-  border: none;
-  border-radius: 10px;
-  background: #facc15;
-  color: #0f172a;
-  font-size: 1rem;
-  font-weight: 700;
-  cursor: pointer;
-  transition: background 0.15s ease, transform 0.1s ease, box-shadow 0.15s ease;
-}
-
-.connect-btn:hover:not(:disabled) {
-  background: #fde047;
-  box-shadow: 0 10px 24px rgba(250, 204, 21, 0.25);
-}
-
-.connect-btn:active:not(:disabled) {
-  transform: scale(0.98);
-}
-
-.connect-btn:disabled {
-  opacity: 0.75;
-  cursor: wait;
-}
-
 .login-status {
   min-height: 1.25em;
   font-size: 0.85rem;

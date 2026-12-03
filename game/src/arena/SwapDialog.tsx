@@ -1,5 +1,7 @@
+import { XIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
+import { Button } from "@/components/ui/button";
 import exchangeIcon from "../../exchange-svgrepo-com.svg";
 import { formatAmount, getSwapQuote } from "./economy";
 import type { ExchangeQuote } from "./economy";
@@ -80,9 +82,9 @@ export function SwapDialog({
             </span>
             Trocar RAM por ETH
           </h2>
-          <button className="swap-close-btn" type="button" aria-label="Fechar janela de troca" disabled={busy} onClick={dismiss}>
-            ×
-          </button>
+          <Button type="button" variant="ghost" size="icon-sm" aria-label="Fechar janela de troca" disabled={busy} onClick={dismiss}>
+            <XIcon aria-hidden="true" />
+          </Button>
         </div>
         <div className="swap-info-box">
           <div className="swap-info-row">
@@ -120,18 +122,18 @@ export function SwapDialog({
               disabled={busy}
               onChange={(event) => edit(event.currentTarget.value)}
             />
-            <button className="swap-max-btn" type="button" disabled={busy || balance === 0n} onClick={() => {
+            <Button type="button" variant="outline" className="h-auto" disabled={busy || balance === 0n} onClick={() => {
               edit(formatAmount(balance, decimals));
               inputRef.current?.focus();
-            }}>Máx</button>
+            }}>Máx</Button>
           </div>
           <div className="swap-preview">
             <span>Você receberá</span>
             <strong>{preview ? `${formatAmount(preview.eth, 18)} ETH` : "—"}</strong>
           </div>
-          <button className="shop-btn" type="submit" disabled={!canSwap}>
+          <Button className="w-full" type="submit" disabled={!canSwap}>
             Confirmar troca
-          </button>
+          </Button>
         </form>
         <p id="swap-feedback" className={`swap-feedback${message?.kind ? ` swap-feedback--${message.kind}` : ""}`} role="status">
           {message?.text}

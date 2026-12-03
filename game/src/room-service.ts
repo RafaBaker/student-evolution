@@ -2,12 +2,17 @@ import {
   BaseError,
   createWalletClient,
   custom,
+  getAddress,
   HttpRequestError,
+  isAddress,
   isAddressEqual,
+  MethodNotFoundRpcError,
+  MethodNotSupportedRpcError,
   parseEventLogs,
   RpcRequestError,
   SwitchChainError,
   TimeoutError,
+  UnsupportedProviderMethodError,
   type Address,
   type EIP1193Provider,
 } from "viem";
@@ -69,68 +74,126 @@ export function shortenAddress(address: string): string {
   return address.length < 12 ? address : `${address.slice(0, 6)}...${address.slice(-4)}`;
 }
 
-export function getConnectedWallet(): string | null {
-  return readSession(WALLET_KEY);
+const savedWallet = readSession(WALLET_KEY);
+let walletSession: { address: Address | null; accounts: readonly Address[] } = {
+  address: savedWallet && isAddress(savedWallet, { strict: false }) ? getAddress(savedWallet) : null,
+  accounts: [],
+};
+const walletListeners = new Set<() => void>();
+
+export function getWalletSession() {
+  return walletSession;
 }
 
-export async function connect(): Promise<{ address: Address }> {
+export function subscribeWalletSession(listener: () => void) {
+  walletListeners.add(listener);
+  return () => { walletListeners.delete(listener); };
+}
+
+export function getConnectedWallet() {
+  return walletSession.address;
+}
+
+function updateWalletSession(address: Address | null, accounts: readonly Address[]) {
+  if (address !== walletSession.address) {
+    writeSession(ROOM_KEY, null);
+    writeSession(WALLET_KEY, address);
+  } else if (accounts.length === walletSession.accounts.length
+      && accounts.every((account, index) => account === walletSession.accounts[index])) {
+    return;
+  }
+  walletSession = { address, accounts };
+  walletListeners.forEach((listener) => listener());
+}
+
+export function switchWallet(address: Address) {
+  if (!walletSession.accounts.includes(address)) {
+    throw new Error("A conta selecionada não está mais conectada.");
+  }
+  updateWalletSession(address, walletSession.accounts);
+}
+
+export async function connect(addAccounts = false): Promise<{ address: Address }> {
   const provider = window.ethereum;
   if (!provider) throw new Error("Abra o jogo em um navegador com MetaMask.");
 
   const client = walletClient(provider);
-  const accounts = await client.requestAddresses();
-  if (accounts.length === 0) {
+  const previousAccounts = addAccounts ? await client.getAddresses() : [];
+  if (addAccounts) {
+    try {
+      await client.requestPermissions({ eth_accounts: {} });
+    } catch (error) {
+      const unsupported = error instanceof BaseError && error.walk((cause) =>
+        cause instanceof UnsupportedProviderMethodError || cause instanceof MethodNotFoundRpcError
+        || cause instanceof MethodNotSupportedRpcError,
+      );
+      if (!unsupported) throw error;
+      await client.requestAddresses();
+    }
+  } else if ((await client.requestAddresses()).length === 0) {
     throw new Error("A carteira não disponibilizou nenhuma conta.");
   }
   await ensureGameNetwork(client);
 
-  const [address] = await client.getAddresses();
+  const accounts = await client.getAddresses();
+  const current = getConnectedWallet();
+  if (provider !== window.ethereum || (addAccounts && !current)) {
+    throw new Error("A sessão da carteira mudou. Conecte a carteira novamente.");
+  }
+  const added = addAccounts ? accounts.find((account) => !previousAccounts.includes(account)) : undefined;
+  const address = added ?? accounts.find((account) => account === current) ?? accounts[0];
   if (!address) {
     throw new Error(`A carteira não disponibilizou nenhuma conta na rede ${gameChain.name}.`);
   }
 
-  if (getConnectedWallet()?.toLowerCase() !== address.toLowerCase()) {
-    writeSession(ROOM_KEY, null);
-  }
-  writeSession(WALLET_KEY, address);
+  updateWalletSession(address, accounts);
   return { address };
 }
 
 export async function restoreConnectedWallet(): Promise<Address | null> {
-  const saved = getConnectedWallet();
+  const restoring = walletSession;
+  const saved = restoring.address;
   const provider = window.ethereum;
-  if (!saved || !provider) return null;
-
-  const client = walletClient(provider);
-  const [[address], chainId] = await Promise.all([
-    client.getAddresses(),
-    client.getChainId(),
-  ]);
-
-  if (getConnectedWallet() !== saved) return null;
-  if (address?.toLowerCase() !== saved.toLowerCase() || chainId !== gameChain.id) {
+  if (!saved) return null;
+  if (!provider) {
     disconnect();
     return null;
   }
 
-  return address;
+  const client = walletClient(provider);
+  const [accounts, chainId] = await Promise.all([
+    client.getAddresses(),
+    client.getChainId(),
+  ]);
+
+  if (getConnectedWallet() !== saved || provider !== window.ethereum) return null;
+  const available = restoring === walletSession ? accounts : walletSession.accounts;
+  if (!available.includes(saved) || chainId !== gameChain.id) {
+    disconnect();
+    return null;
+  }
+
+  updateWalletSession(saved, available);
+  return saved;
 }
 
-export function watchWalletSession(onInvalidated: () => void) {
+export function watchWalletSession(onWalletChanged: (address: Address | null) => void) {
   const provider = window.ethereum;
   if (!provider) return;
 
   function invalidate() {
     if (!getConnectedWallet()) return;
     disconnect();
-    onInvalidated();
+    onWalletChanged(null);
   }
 
   function handleAccountsChanged(accounts: string[]) {
     const saved = getConnectedWallet();
-    if (saved && accounts[0]?.toLowerCase() !== saved.toLowerCase()) {
-      invalidate();
-    }
+    if (!saved) return;
+    const available = accounts.map((address) => getAddress(address));
+    const address = available.includes(saved) ? saved : available[0] ?? null;
+    updateWalletSession(address, available);
+    if (address !== saved) onWalletChanged(address);
   }
 
   function handleChainChanged(chainId: string) {
@@ -149,8 +212,7 @@ export function watchWalletSession(onInvalidated: () => void) {
 }
 
 export function disconnect() {
-  writeSession(WALLET_KEY, null);
-  writeSession(ROOM_KEY, null);
+  updateWalletSession(null, []);
 }
 
 export function roomErrorMessage(cause: unknown, fallback: string) {
@@ -193,13 +255,7 @@ export function selectRoom(contractAddress: Address) {
   writeSession(ROOM_KEY, contractAddress);
 }
 
-export async function createRoom(walletAddress: Address): Promise<Address> {
-  const provider = window.ethereum;
-  const account = await restoreConnectedWallet();
-  if (!provider || !account || !isAddressEqual(account, walletAddress)) {
-    throw new Error("Conecte novamente a carteira para criar uma sala.");
-  }
-
+export async function createRoom(account: Address, signal: AbortSignal): Promise<Address> {
   const factory = await getFactoryAddress();
   const { request } = await publicClient.simulateContract({
     address: factory,
@@ -207,7 +263,9 @@ export async function createRoom(walletAddress: Address): Promise<Address> {
     functionName: "createClassroom",
     account,
   });
-  const hash = await walletClient(provider).writeContract(request);
+  const wallet = await getRoomWallet(account, signal);
+  signal.throwIfAborted();
+  const hash = await wallet.writeContract(request);
   const receipt = await publicClient.waitForTransactionReceipt({ hash });
   if (receipt.status !== "success") throw new Error("A transação de criação da sala foi revertida.");
 
