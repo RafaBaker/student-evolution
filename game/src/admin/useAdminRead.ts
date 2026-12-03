@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
+import { publicClient } from "../contract-client";
 import { roomErrorMessage } from "../room-service";
+import { readAfterAdminReceipt } from "./admin-transaction";
 
 export function useAdminRead<T>(read: (blockNumber?: bigint) => Promise<T>, blockNumber?: bigint) {
   const [attempt, setAttempt] = useState(0);
@@ -13,7 +15,8 @@ export function useAdminRead<T>(read: (blockNumber?: bigint) => Promise<T>, bloc
 
   useEffect(() => {
     let active = true;
-    void read(blockNumber).then((value) => {
+    const current = readAfterAdminReceipt(read, () => publicClient.getBlockNumber({ cacheTime: 0 }), blockNumber);
+    void current.then((value) => {
       if (active) setSnapshot({ read, blockNumber, attempt, value });
     }, (error) => {
       if (active) setSnapshot({ read, blockNumber, attempt, error: roomErrorMessage(error, "Não foi possível consultar a rede.") });

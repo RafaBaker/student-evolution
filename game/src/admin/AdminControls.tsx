@@ -66,6 +66,8 @@ export function AdminTransactionStatus({ action }: { action: ReturnType<typeof u
   const { pending, feedback, receiptError } = action;
   const [recoveryHash, setRecoveryHash] = useState("");
   const [reviewDiscard, setReviewDiscard] = useState(false);
+  const missingHash = pending?.phase === "unverified";
+  const canRecover = missingHash || (pending?.phase === "submitted" && receiptError);
 
   function recover(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -83,9 +85,10 @@ export function AdminTransactionStatus({ action }: { action: ReturnType<typeof u
           {receiptError ? <Button className="justify-self-start" variant="outline" type="button" onClick={action.retry}>Consultar confirmação</Button> : null}
         </div>
       ) : null}
-      {pending?.phase === "unverified" ? (
+      {canRecover ? (
         <div className="grid gap-2">
-          <p role="status">Confira no histórico da carteira se a operação foi enviada.</p>
+          <p role="status">{missingHash ? "Confira no histórico da carteira se a operação foi enviada."
+            : "Se a carteira mostrar um hash substituto, informe-o para retomar a consulta."}</p>
           <form onSubmit={recover} className="flex flex-wrap items-end gap-2">
             <label className="grid min-w-0 flex-1 gap-1">
               Hash da transação
@@ -93,13 +96,15 @@ export function AdminTransactionStatus({ action }: { action: ReturnType<typeof u
             </label>
             <Button type="submit" variant="outline" disabled={!recoveryHash.trim()}>Consultar hash</Button>
           </form>
-          {reviewDiscard ? (
+        </div>
+      ) : null}
+      {missingHash ? (
+        reviewDiscard ? (
             <Button className="justify-self-start" variant="outline" type="button" onClick={() => {
               setReviewDiscard(false);
               action.discardUnverified();
             }}>Conferi na carteira que o envio não ocorreu</Button>
-          ) : <Button className="justify-self-start" variant="ghost" type="button" onClick={() => setReviewDiscard(true)}>Liberar após verificar a carteira</Button>}
-        </div>
+        ) : <Button className="justify-self-start" variant="ghost" type="button" onClick={() => setReviewDiscard(true)}>Liberar após verificar a carteira</Button>
       ) : null}
       {feedback ? (
         <div role={feedback.error ? "alert" : "status"} className="min-w-0 wrap-anywhere">

@@ -1,8 +1,8 @@
 import type { Hash } from "viem";
 import type { AdminTransaction } from "./admin-transaction";
 
-export type PendingTransaction = { transaction: AdminTransaction } & (
-  { phase: "preparing" | "signing" | "unverified" } | { phase: "submitted"; hash: Hash }
+export type PendingTransaction = { transaction: AdminTransaction; nonceFloor?: number } & (
+  { phase: "preparing" | "signing" | "unverified" } | { phase: "submitted"; hash: Hash; nonce?: number }
 );
 
 const transactions = new Map<string, PendingTransaction | null>();

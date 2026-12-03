@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 import { network } from "hardhat";
 import { zeroAddress } from "viem";
 import { isRegisteredIssuer, parseIssuerAddress } from "../game/src/admin/token-admin-rules.js";
+import { readAfterAdminReceipt } from "../game/src/admin/admin-transaction.js";
 
 describe("Admin token operations", async function () {
   const { viem } = await network.create();
@@ -37,5 +38,16 @@ describe("Admin token operations", async function () {
     assert.equal(await token.read.salasAutorizadas([room]), false);
     await factory.write.claimRewards([room], { account: player.account });
     assert.ok(await token.read.balanceOf([player.account.address]) > 0n);
+  });
+
+  it("sees authorization granted externally after the most recent panel receipt", async function () {
+    const client = await viem.getPublicClient();
+    const roomAddress = legacyIssuer.account.address;
+    const read = (blockNumber?: bigint) => token.read.salasAutorizadas([roomAddress], { blockNumber });
+    const previous = await client.waitForTransactionReceipt({ hash: await token.write.setSalasAutorizadas([roomAddress, false]) });
+    await token.write.setSalasAutorizadas([roomAddress, true]);
+    assert.equal(await read(previous.blockNumber), false);
+    assert.equal(await readAfterAdminReceipt(read, () => client.getBlockNumber({ cacheTime: 0 }), previous.blockNumber), true);
+    assert.equal(await readAfterAdminReceipt(read, async () => previous.blockNumber - 1n, previous.blockNumber), false);
   });
 });
