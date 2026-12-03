@@ -2,7 +2,7 @@ import { exchangeAddress, factoryAddress } from "#game-contracts";
 import { createPublicClient, http } from "viem";
 import { hardhat, sepolia } from "viem/chains";
 
-export { classroomAbi, exchangeAbi, factoryAbi, ramTokenAbi } from "#game-contracts";
+export { classroomAbi, exchangeAbi, factoryAbi, factoryAddress, ramTokenAbi, ramTokenAddress } from "#game-contracts";
 
 const network = import.meta.env.VITE_NETWORK ?? "hardhat";
 if (network !== "hardhat" && network !== "sepolia") {
