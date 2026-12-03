@@ -1,5 +1,7 @@
 import { Link, Navigate } from "react-router";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { gameChain } from "../contract-client";
+import { ExchangeAdmin } from "./ExchangeAdmin";
 import { useAdminAccess } from "./useAdminAccess";
 
 export default function AdminPage() {
@@ -12,10 +14,14 @@ export default function AdminPage() {
   }
 
   return (
-    <div className="rooms-page">
+    <div className="rooms-page dark">
       <main className="rooms-container">
         <header className="topbar">
-          <h1>Admin</h1>
+          <div className="min-w-0">
+            <h1>Admin</h1>
+            <p className="topbar-subtitle">Rede {gameChain.name} ({gameChain.id})</p>
+            <code className="text-xs wrap-anywhere" title={account}>{account}</code>
+          </div>
           <Link className={buttonVariants({ variant: "outline", size: "sm" })} to="/salas">Voltar para salas</Link>
         </header>
         {unavailable ? (
@@ -24,7 +30,7 @@ export default function AdminPage() {
             <Button variant="outline" type="button" onClick={retry}>Tentar novamente</Button>
           </div>
         ) : null}
-        {permissions.exchange ? <h2>RAMExchange</h2> : null}
+        {permissions.exchange ? <ExchangeAdmin account={account} /> : null}
         {permissions.token ? <h2>RAMToken</h2> : null}
       </main>
     </div>

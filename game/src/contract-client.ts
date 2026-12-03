@@ -19,6 +19,12 @@ export function getExchangeAddress() {
   return exchangeAddress;
 }
 
+export async function assertGameRpcNetwork() {
+  if (await publicClient.getChainId() !== gameChain.id) {
+    throw new Error(`O RPC deve estar na rede ${gameChain.name}.`);
+  }
+}
+
 export async function getFactoryAddress() {
   const [chainId, code] = await Promise.all([
     publicClient.getChainId(),

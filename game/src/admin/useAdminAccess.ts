@@ -1,14 +1,8 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import type { Address } from "viem";
-import { exchangeAbi, gameChain, getExchangeAddress, publicClient, ramTokenAbi, ramTokenAddress } from "../contract-client";
+import { assertGameRpcNetwork, exchangeAbi, getExchangeAddress, publicClient, ramTokenAbi, ramTokenAddress } from "../contract-client";
 import { getConnectedWallet, restoreConnectedWallet, subscribeWalletSession } from "../room-service";
 import { readAdminPermissions } from "./admin-access";
-
-export async function assertAdminNetwork() {
-  if (await publicClient.getChainId() !== gameChain.id) {
-    throw new Error(`O RPC deve estar na rede ${gameChain.name}.`);
-  }
-}
 
 type AccessResult = { account: Address; token: boolean | undefined; exchange: boolean | undefined };
 
@@ -25,7 +19,7 @@ export function useAdminAccess() {
     async function verify(account: Address) {
       const restored = await restoreConnectedWallet();
       if (signal.aborted || restored !== account) return;
-      await assertAdminNetwork();
+      await assertGameRpcNetwork();
       const permissions = await readAdminPermissions(
         account,
         () => publicClient.readContract({ address: ramTokenAddress, abi: ramTokenAbi, functionName: "admin" }),
