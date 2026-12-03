@@ -2,6 +2,7 @@ import { Link, Navigate } from "react-router";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { gameChain } from "../contract-client";
 import { ExchangeAdmin } from "./ExchangeAdmin";
+import { TokenAdmin } from "./TokenAdmin";
 import { useAdminAccess } from "./useAdminAccess";
 
 export default function AdminPage() {
@@ -31,7 +32,7 @@ export default function AdminPage() {
           </div>
         ) : null}
         {permissions.exchange ? <ExchangeAdmin account={account} /> : null}
-        {permissions.token ? <h2>RAMToken</h2> : null}
+        {permissions.token ? <TokenAdmin account={account} /> : null}
       </main>
     </div>
   );
