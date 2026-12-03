@@ -296,14 +296,14 @@ export async function resolveActiveRoom(search: string) {
   return { room, walletAddress, factory };
 }
 
-export async function getRoomWallet(walletAddress: Address, signal: AbortSignal) {
+export async function getRoomWallet(walletAddress: Address, signal: AbortSignal, sessionError?: string) {
   signal.throwIfAborted();
   const provider = window.ethereum;
   const account = await restoreConnectedWallet();
   signal.throwIfAborted();
   if (!provider || provider !== window.ethereum || !account || !isAddressEqual(account, walletAddress)
       || getConnectedWallet()?.toLowerCase() !== walletAddress.toLowerCase()) {
-    throw new Error("A conta ou rede mudou. Reconecte a carteira para operar a sala.");
+    throw new Error(sessionError ?? "A conta ou rede mudou. Reconecte a carteira para operar a sala.");
   }
   return walletClient(provider);
 }

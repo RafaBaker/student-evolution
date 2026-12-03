@@ -7,6 +7,7 @@ import { RoomsPage } from "./RoomsPage";
 import "./styles/base.css";
 
 const ArenaPage = lazy(() => import("./arena/ArenaPage"));
+const AdminPage = lazy(() => import("./admin/AdminPage"));
 const Router = import.meta.env.BASE_URL === "/" ? BrowserRouter : HashRouter;
 
 function LegacyRedirect({ pathname }: { pathname: string }) {
@@ -16,17 +17,25 @@ function LegacyRedirect({ pathname }: { pathname: string }) {
 
 function GameRoutes() {
   const navigate = useNavigate();
+  const { pathname } = useLocation();
   const wallet = useSyncExternalStore(subscribeWalletSession, getConnectedWallet);
 
   useEffect(
-    () => watchWalletSession((address) => navigate(address ? "/salas" : "/", { replace: true })),
-    [navigate],
+    () => watchWalletSession((address) => {
+      if (!address || pathname !== "/admin") navigate(address ? "/salas" : "/", { replace: true });
+    }),
+    [navigate, pathname],
   );
 
   return (
     <Routes>
       <Route path="/" element={<LoginPage />} />
       <Route path="/salas" element={<RoomsPage key={wallet} />} />
+      <Route path="/admin" element={
+        <Suspense fallback={<p className="route-status" role="status">Carregando painel…</p>}>
+          <AdminPage key={wallet} />
+        </Suspense>
+      } />
       <Route
         path="/arena"
         element={

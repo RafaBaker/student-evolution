@@ -150,6 +150,7 @@ export function generateGameContracts(gameRoot: string, env: Record<string, stri
     'import type { Abi, Address } from "viem";',
     `export const factoryAddress: Address = ${JSON.stringify(factory.address)};`,
     `export const exchangeAddress: Address = ${JSON.stringify(exchange.address)};`,
+    `export const ramTokenAddress: Address = ${JSON.stringify(ramToken.address)};`,
     ...Object.entries(abis).map(([name, abi]) => `export const ${name} = ${JSON.stringify(abi, null, 2)} as const satisfies Abi;`),
     "",
   ].join("\n");

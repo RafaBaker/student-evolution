@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useLocation } from "react-router";
 import { Button } from "@/components/ui/button";
+import { InputGroupCopyButton } from "@/components/ui/input-grou-copy-button";
 import { WalletSwitcher } from "../components/WalletSwitcher";
-import { shortenAddress } from "../room-service";
 import { ArenaCanvas } from "./ArenaCanvas";
 import { SwapDialog } from "./SwapDialog";
 import type { SwapFeedback } from "./SwapDialog";
@@ -169,6 +169,16 @@ function ArenaMatch({ room, snapshot, estimate, production, error, refresh }: Ar
             Comprar {levelName(PURCHASABLE_STUDENT_LEVEL)} ({formatAmount(studentPrice, decimals)} RAM)
           </Button>
         </div>
+        {/* TODO: implementar o fluxo de pagamento da melhoria da sala.
+        <Button
+          type="button"
+          className="h-auto min-h-9 w-full py-2 whitespace-normal"
+          onClick={upgrade}
+          disabled={Boolean(busy) || unavailable || roomUpgraded || needsUpgradeFunds}
+        >
+          {roomUpgraded ? "Sala já melhorada" : `Melhorar sala (${formatAmount(upgradePrice, decimals)} RAM)`}
+        </Button>
+        */}
         <div className="roster">
           <span className="roster-title">Personagens na arena</span>
           {snapshot.roster.map((count, index) => (
@@ -228,11 +238,12 @@ function ArenaRoomView({ search }: { search: string }) {
         <h1>Student Evolution</h1>
         <div className="session-badges">
           {room ? (
-            <span className="session-pill">
-              Sala <strong id="active-room-badge" title={room.room.contractAddress}>
-                {room.room.name} ({shortenAddress(room.room.contractAddress)})
-              </strong>
-            </span>
+            <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
+              <span className="session-pill"><strong>{room.room.name}</strong></span>
+              <div className="w-56 max-w-full">
+                <InputGroupCopyButton label="Endereço da sala" value={room.room.contractAddress} />
+              </div>
+            </div>
           ) : null}
           <WalletSwitcher />
         </div>

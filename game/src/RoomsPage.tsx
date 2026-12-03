@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import type { Address } from "viem";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { useAdminAccess } from "./admin/useAdminAccess";
 import { WalletSwitcher } from "./components/WalletSwitcher";
 import type { Room } from "./room-service";
 import {
@@ -18,6 +19,7 @@ import "./styles/rooms.css";
 
 export function RoomsPage() {
   const navigate = useNavigate();
+  const { permissions } = useAdminAccess();
   const [wallet, setWallet] = useState<Address>();
   const [rooms, setRooms] = useState<Room[]>([]);
   const [creating, setCreating] = useState(false);
@@ -89,6 +91,9 @@ export function RoomsPage() {
             <p className="topbar-subtitle">Salas registradas para a sua carteira</p>
           </div>
           <div className="wallet-actions">
+            {permissions?.token || permissions?.exchange ? (
+              <Link className={buttonVariants({ variant: "outline", size: "sm" })} to="/admin">Admin</Link>
+            ) : null}
             <WalletSwitcher />
             <Button id="disconnect-btn" variant="outline" size="sm" type="button" onClick={leave}>
               Desconectar
