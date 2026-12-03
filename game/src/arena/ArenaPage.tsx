@@ -169,6 +169,16 @@ function ArenaMatch({ room, snapshot, estimate, production, error, refresh }: Ar
             Comprar {levelName(PURCHASABLE_STUDENT_LEVEL)} ({formatAmount(studentPrice, decimals)} RAM)
           </Button>
         </div>
+        {/* TODO: implementar o fluxo de pagamento da melhoria da sala.
+        <Button
+          type="button"
+          className="h-auto min-h-9 w-full py-2 whitespace-normal"
+          onClick={upgrade}
+          disabled={Boolean(busy) || unavailable || roomUpgraded || needsUpgradeFunds}
+        >
+          {roomUpgraded ? "Sala já melhorada" : `Melhorar sala (${formatAmount(upgradePrice, decimals)} RAM)`}
+        </Button>
+        */}
         <div className="roster">
           <span className="roster-title">Personagens na arena</span>
           {snapshot.roster.map((count, index) => (
