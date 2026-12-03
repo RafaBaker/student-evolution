@@ -1,4 +1,4 @@
-# Guia de deploy — RAM Evolution
+# Guia de deploy do Student Evolution
 
 O módulo [RamEvolution.ts](ignition/modules/RamEvolution.ts) usa **Hardhat Ignition** para implantar um `RAMToken` compartilhado pela `CFactory` e pelo `RAMExchange`. O módulo registra a Factory no token, envia a liquidez inicial ao Exchange e registra o endereço da implementação de `Classroom` criada pelo construtor da Factory. Cada jogador cria o clone da sua sala ao chamar `CFactory.createClassroom()`.
 

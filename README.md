@@ -1,77 +1,85 @@
-# Sample Hardhat 3 Project (`node:test` and `viem`)
+# Student Evolution
 
-This project showcases a Hardhat 3 project using the native Node.js test runner (`node:test`) and the `viem` library for Ethereum interactions.
+Student Evolution é um jogo em que você conecta sua carteira e cria uma sala de aula. Cada sala começa com dois estudantes que produzem tokens RAM ao longo do tempo. Na arena, você pode fundir dois estudantes do mesmo nível para criar um de nível superior e aumentar a produção.
 
-To learn more about Hardhat 3, please visit the [Getting Started guide](https://hardhat.org/docs/getting-started#getting-started-with-hardhat-3). To share your feedback, join our [Hardhat 3](https://hardhat.org/hardhat3-telegram-group) Telegram group or [open an issue](https://github.com/NomicFoundation/hardhat/issues/new) in our GitHub issue tracker.
+O RAM coletado vai para a sua carteira. Você pode usá-lo para comprar mais estudantes ou trocá-lo por ETH, conforme a liquidez disponível. Os contratos inteligentes registram as salas, o progresso dos estudantes e os saldos de RAM.
 
-## Project Overview
+## Jogar pelo GitHub Pages
 
-This example project includes:
+O frontend está publicado no [GitHub Pages](https://rafabaker.github.io/student-evolution/) e usa os contratos na rede de testes **Sepolia**. Para jogar, conecte a MetaMask nessa rede e use uma conta com Sepolia ETH para pagar as taxas das transações.
 
-- A simple Hardhat configuration file.
-- Foundry-compatible Solidity unit tests.
-- TypeScript integration tests using [`node:test`](https://nodejs.org/api/test.html), the new Node.js native test runner, and [`viem`](https://viem.sh/).
-- Examples demonstrating how to connect to different types of networks, including locally simulating OP mainnet.
+O [workflow de publicação](.github/workflows/pages.yml) gera e publica o frontend a cada push na branch `main`.
 
-## Usage
+## Deploy local
 
-### Demo do RAM Evolution
+Você vai iniciar um nó local do Hardhat, implantar os contratos com o Ignition e abrir o frontend pelo Vite. Use o **Node.js 26**, o npm e um navegador com a extensão **MetaMask**. Execute os comandos na raiz do repositório.
 
-```sh
-npm run game
-npm run game:build
-npm run game:preview
+### 1. Instale as dependências e inicie o nó
+
+No primeiro terminal, execute os comandos abaixo e mantenha o nó ligado enquanto estiver jogando.
+
+```bash
+npm ci
+npx hardhat node --network hardhatMainnet --hostname 127.0.0.1 --port 8545
 ```
 
-`npm run game` inicia o Vite em `http://localhost:3000`. Defina `PORT` para usar outra porta,
-por exemplo `PORT=3100 npm run game`. A carteira, as salas e a economia da arena são simuladas.
+### 2. Implante os contratos
 
-`npm run game:build` verifica os tipos do frontend e gera `dist/game`. `npm run game:preview`
-serve esse build localmente. `npm run build` compila os contratos com o Hardhat.
+Em outro terminal, execute o deploy na rede `localhost` com os parâmetros de exemplo.
 
-Na hospedagem, use `dist/game` como raiz. Sirva os arquivos de `/assets/` diretamente e
-encaminhe as rotas da SPA a `index.html`, incluindo `/salas`, `/arena` e os links
-antigos `/index.html`, `/rooms.html` e `/arena.html`. Preserve a URL solicitada no
-fallback para que o roteador consiga ler a query.
-[React Router — hospedagem de SPA](https://reactrouter.com/how-to/spa#4-direct-all-urls-to-indexhtml).
-
-### Running Tests
-
-To run all the tests in the project, execute the following command:
-
-```shell
-npx hardhat test
+```bash
+npx hardhat ignition deploy ignition/modules/RamEvolution.ts \
+  --network localhost \
+  --deployment-id local-dev \
+  --parameters ignition/parameters.example.json
 ```
 
-You can also selectively run the Solidity or `node:test` tests:
+O Ignition grava os endereços e os artefatos em `ignition/deployments/local-dev/`. Ao iniciar um novo nó, os contratos e o progresso da sessão anterior são perdidos. Escolha um novo ID de deploy, como `local-dev-2`, e use o mesmo ID ao iniciar o frontend.
 
-```shell
-npx hardhat test solidity
-npx hardhat test nodejs
+### 3. Inicie o frontend
+
+No terminal em que você fez o deploy, execute o comando abaixo. O Vite lê o registro do Ignition correspondente a `VITE_DEPLOYMENT_ID`.
+
+```bash
+VITE_NETWORK=hardhat VITE_DEPLOYMENT_ID=local-dev npm run game -- --host localhost
 ```
 
-### Make a deployment to Sepolia
+Abra [http://localhost:3000](http://localhost:3000) no navegador.
 
-This project includes an example Ignition module to deploy the contract. You can deploy this module to a locally simulated chain or to Sepolia.
+### 4. Conecte a carteira ao nó local
 
-To run the deployment to a local chain:
+Adicione ou selecione uma rede na MetaMask com estes dados.
 
-```shell
-npx hardhat ignition deploy ignition/modules/Counter.ts
+| Campo | Valor |
+| --- | --- |
+| Nome da rede | Hardhat Local |
+| URL do RPC | `http://127.0.0.1:8545` |
+| ID da rede (chain ID) | `31337` |
+| Símbolo da moeda | `ETH` |
+
+Importe na MetaMask uma das contas de teste exibidas pelo nó Hardhat. Essas contas já têm ETH local para pagar as taxas. Use as chaves exibidas pelo nó apenas para testes locais. No jogo, clique em **Conectar Carteira**, crie uma sala e abra a arena para testar a fusão de estudantes e a coleta de RAM.
+
+### Gerar e servir o build localmente
+
+Para testar o build de produção com os contratos locais, mantenha o nó ligado, use o ID do seu deploy e abra o endereço indicado pelo Vite.
+
+```bash
+VITE_NETWORK=hardhat VITE_DEPLOYMENT_ID=local-dev npm run game:build
+npm run game:preview -- --host localhost
 ```
 
-To run the deployment to Sepolia, you need an account with funds to send the transaction. The provided Hardhat configuration includes a Configuration Variable called `SEPOLIA_PRIVATE_KEY`, which you can use to set the private key of the account you want to use.
+Os arquivos do frontend são gerados em `dist/game/`.
 
-You can set the `SEPOLIA_PRIVATE_KEY` variable using the `hardhat-keystore` plugin or by setting it as an environment variable.
+## Estrutura do projeto
 
-To set the `SEPOLIA_PRIVATE_KEY` config variable using `hardhat-keystore`:
+| Caminho | Conteúdo |
+| --- | --- |
+| `contracts/` | Contratos Solidity para salas, estudantes, token RAM e troca por ETH. |
+| `game/` | Frontend em React e arena em Phaser. |
+| `ignition/modules/` | Módulos de deploy do Hardhat Ignition. |
+| `ignition/deployments/` | Registros de deploy usados pelo frontend para carregar endereços e ABIs. |
+| `scripts/` | Scripts auxiliares para deploy e depósito de liquidez. |
+| `test/` | Testes dos contratos em Solidity e TypeScript. |
+| `.github/workflows/pages.yml` | Publicação do frontend no GitHub Pages. |
 
-```shell
-npx hardhat keystore set SEPOLIA_PRIVATE_KEY
-```
-
-After setting the variable, you can run the deployment with the Sepolia network:
-
-```shell
-npx hardhat ignition deploy --network sepolia ignition/modules/Counter.ts
-```
+Execute `npx hardhat test` para rodar os testes. Para configurar os parâmetros dos contratos, fazer deploy na Sepolia ou depositar liquidez, consulte o [guia de deploy](DEPLOY.md).
