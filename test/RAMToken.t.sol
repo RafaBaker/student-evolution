@@ -3,6 +3,7 @@ pragma solidity ^0.8.34;
 
 import {Test} from "forge-std/Test.sol";
 import {IERC20Errors} from "@openzeppelin/contracts/interfaces/draft-IERC6093.sol";
+import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {IClassroomFactory} from "../contracts/IClassroomFactory.sol";
 import {RAMToken} from "../contracts/RAMToken.sol";
 
@@ -40,8 +41,6 @@ contract RAMTokenTest is Test {
     address private classroom = address(0xC1A55);
     address private authorizedIssuer = address(0x1550E);
 
-    event TrustedFactorySet(address indexed factory);
-    event Transfer(address indexed from, address indexed to, uint256 value);
 
     function setUp() public {
         token = new RAMToken();
@@ -64,7 +63,7 @@ contract RAMTokenTest is Test {
         MockClassroomFactory factory = new MockClassroomFactory(address(token));
 
         vm.expectEmit(true, false, false, false, address(token));
-        emit TrustedFactorySet(address(factory));
+        emit RAMToken.TrustedFactorySet(address(factory));
         token.setTrustedFactory(address(factory));
 
         assertEq(address(token.trustedFactory()), address(factory));
@@ -133,7 +132,7 @@ contract RAMTokenTest is Test {
         token.setSalasAutorizadas(address(this), true);
 
         vm.expectEmit(true, true, false, true, address(token));
-        emit Transfer(address(0), player, ONE_RAM);
+        emit IERC20.Transfer(address(0), player, ONE_RAM);
         token.issueToken(player, ONE_RAM);
 
         assertEq(token.balanceOf(player), ONE_RAM);
@@ -172,7 +171,7 @@ contract RAMTokenTest is Test {
         token.setTrustedFactory(address(factory));
 
         vm.expectEmit(true, true, false, true, address(token));
-        emit Transfer(address(0), player, 5 * ONE_RAM);
+        emit IERC20.Transfer(address(0), player, 5 * ONE_RAM);
         vm.prank(classroom);
         token.issueToken(player, 5 * ONE_RAM);
 
@@ -234,15 +233,21 @@ contract RAMTokenTest is Test {
         token.setSalasAutorizadas(address(this), true);
         token.issueToken(player, 10 * ONE_RAM);
 
+        vm.expectEmit(true, true, false, true, address(token));
+        emit IERC20.Transfer(player, otherPlayer, 3 * ONE_RAM);
         vm.prank(player);
         assertTrue(token.transfer(otherPlayer, 3 * ONE_RAM));
         assertEq(token.balanceOf(player), 7 * ONE_RAM);
         assertEq(token.balanceOf(otherPlayer), 3 * ONE_RAM);
 
+        vm.expectEmit(true, true, false, true, address(token));
+        emit IERC20.Approval(player, otherPlayer, 4 * ONE_RAM);
         vm.prank(player);
         assertTrue(token.approve(otherPlayer, 4 * ONE_RAM));
         assertEq(token.allowance(player, otherPlayer), 4 * ONE_RAM);
 
+        vm.expectEmit(true, true, false, true, address(token));
+        emit IERC20.Transfer(player, otherPlayer, 4 * ONE_RAM);
         vm.prank(otherPlayer);
         assertTrue(token.transferFrom(player, otherPlayer, 4 * ONE_RAM));
         assertEq(token.balanceOf(player), 3 * ONE_RAM);
@@ -254,6 +259,8 @@ contract RAMTokenTest is Test {
         token.setSalasAutorizadas(address(this), true);
         token.issueToken(player, 5 * ONE_RAM);
 
+        vm.expectEmit(true, true, false, true, address(token));
+        emit IERC20.Transfer(player, address(0), 2 * ONE_RAM);
         vm.prank(player);
         token.burn(2 * ONE_RAM);
 
@@ -276,6 +283,8 @@ contract RAMTokenTest is Test {
         vm.prank(player);
         token.approve(otherPlayer, 3 * ONE_RAM);
 
+        vm.expectEmit(true, true, false, true, address(token));
+        emit IERC20.Transfer(player, address(0), 2 * ONE_RAM);
         vm.prank(otherPlayer);
         token.burnFrom(player, 2 * ONE_RAM);
 

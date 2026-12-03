@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useLocation } from "react-router";
+import { Button } from "@/components/ui/button";
+import { WalletSwitcher } from "../components/WalletSwitcher";
 import { shortenAddress } from "../room-service";
 import { ArenaCanvas } from "./ArenaCanvas";
 import { SwapDialog } from "./SwapDialog";
@@ -158,14 +160,14 @@ function ArenaMatch({ room, snapshot, estimate, production, error, refresh }: Ar
             <span className="shop-item-name">{levelName(PURCHASABLE_STUDENT_LEVEL)}</span>
             <span className="shop-price">{formatAmount(studentPrice, decimals)} RAM</span>
           </div>
-          <button
+          <Button
             type="button"
-            className="shop-btn"
+            className="h-auto min-h-9 w-full py-2 whitespace-normal"
             onClick={buy}
             disabled={Boolean(busy) || unavailable || !canBuyStudent}
           >
             Comprar {levelName(PURCHASABLE_STUDENT_LEVEL)} ({formatAmount(studentPrice, decimals)} RAM)
-          </button>
+          </Button>
         </div>
         <div className="roster">
           <span className="roster-title">Personagens na arena</span>
@@ -176,18 +178,18 @@ function ArenaMatch({ room, snapshot, estimate, production, error, refresh }: Ar
             </div>
           ))}
         </div>
-        <button type="button" className="shop-btn" onClick={claim} disabled={Boolean(busy) || unavailable || !canClaim}>
+        <Button type="button" className="w-full" onClick={claim} disabled={Boolean(busy) || unavailable || !canClaim}>
           Coletar RAM
-        </button>
+        </Button>
         {waitingForBlock && inlineFeedback?.text !== WAITING_FOR_BLOCK ? (
           <p className="shop-status" role="status">{WAITING_FOR_BLOCK}</p>
         ) : null}
-        <button type="button" className="shop-btn" disabled={Boolean(busy) || unavailable} onClick={() => {
+        <Button type="button" variant="outline" className="w-full" disabled={Boolean(busy) || unavailable} onClick={() => {
           setFeedback(undefined);
           setSwapOpen(true);
         }}>
           Trocar RAM por ETH
-        </button>
+        </Button>
         {inlineFeedback ? (
           <p className={`shop-status swap-feedback--${inlineFeedback.kind ?? "pending"}`} role="status">
             {inlineFeedback.text}
@@ -224,18 +226,16 @@ function ArenaRoomView({ search }: { search: string }) {
       <header className="arena-header">
         <Link to="/salas" className="back-rooms-link">← Voltar para Salas</Link>
         <h1>Student Evolution</h1>
-        {room ? (
-          <div className="session-badges">
+        <div className="session-badges">
+          {room ? (
             <span className="session-pill">
               Sala <strong id="active-room-badge" title={room.room.contractAddress}>
                 {room.room.name} ({shortenAddress(room.room.contractAddress)})
               </strong>
             </span>
-            <span className="session-pill">
-              Conta <strong title={room.walletAddress}>{shortenAddress(room.walletAddress)}</strong>
-            </span>
-          </div>
-        ) : null}
+          ) : null}
+          <WalletSwitcher />
+        </div>
       </header>
       {room && snapshot ? (
         <ArenaMatch {...{ room, snapshot, estimate, production, error, refresh }} />

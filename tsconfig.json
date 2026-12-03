@@ -5,8 +5,9 @@
     "target": "es2023",
     "skipLibCheck": true,
     "outDir": "dist",
+    "paths": { "@/*": ["./game/src/*"] },
     "types": ["node"],
     "verbatimModuleSyntax": true
   },
-  "exclude": ["game", "node_modules", "dist"]
+  "exclude": ["game", "node_modules", "dist", "vite.config.ts"]
 }

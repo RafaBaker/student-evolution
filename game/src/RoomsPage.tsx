@@ -1,10 +1,13 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import type { Address } from "viem";
+import { Button } from "@/components/ui/button";
+import { WalletSwitcher } from "./components/WalletSwitcher";
 import type { Room } from "./room-service";
 import {
   createRoom,
   disconnect,
+  getConnectedWallet,
   listRooms,
   restoreConnectedWallet,
   roomErrorMessage,
@@ -19,48 +22,56 @@ export function RoomsPage() {
   const [rooms, setRooms] = useState<Room[]>([]);
   const [creating, setCreating] = useState(false);
   const [status, setStatus] = useState("Carregando salas…");
+  const lifetime = useRef<AbortController>(undefined);
 
   useEffect(() => {
-    let active = true;
+    const controller = new AbortController();
+    lifetime.current = controller;
+    const { signal } = controller;
 
     async function loadRooms() {
       const address = await restoreConnectedWallet();
+      if (signal.aborted) return;
       if (!address) {
-        if (active) navigate("/", { replace: true });
+        if (!getConnectedWallet()) navigate("/", { replace: true });
         return;
       }
 
       const availableRooms = await listRooms(address);
-      if (!active) return;
+      if (signal.aborted) return;
       setWallet(address);
       setRooms(availableRooms);
       setStatus(availableRooms.length ? "" : "Você ainda não tem salas. Crie a primeira para entrar.");
     }
 
     void loadRooms().catch((error: unknown) => {
-      if (active) setStatus(roomErrorMessage(error, "Não foi possível carregar as salas."));
+      if (!signal.aborted) setStatus(roomErrorMessage(error, "Não foi possível carregar as salas."));
     });
-    return () => {
-      active = false;
-    };
+    return () => controller.abort();
   }, [navigate]);
 
   async function addRoom() {
-    if (!wallet || creating) return;
+    const signal = lifetime.current?.signal;
+    if (!wallet || creating || !signal || signal.aborted) return;
     setCreating(true);
     setStatus("Confirme a criação na carteira e aguarde a transação.");
     let createdAddress: Address | undefined;
     try {
-      createdAddress = await createRoom(wallet);
+      createdAddress = await createRoom(wallet, signal);
+      if (signal.aborted || getConnectedWallet() !== wallet) return;
       selectRoom(createdAddress);
-      setRooms(await listRooms(wallet));
+      const availableRooms = await listRooms(wallet);
+      if (signal.aborted) return;
+      setRooms(availableRooms);
       setStatus(`Sala ${shortenAddress(createdAddress)} criada.`);
     } catch (error) {
-      setStatus(createdAddress
-        ? `Sala ${shortenAddress(createdAddress)} criada. Recarregue a página para atualizar a lista.`
-        : roomErrorMessage(error, "Não foi possível criar a sala."));
+      if (!signal.aborted) {
+        setStatus(createdAddress
+          ? `Sala ${shortenAddress(createdAddress)} criada. Recarregue a página para atualizar a lista.`
+          : roomErrorMessage(error, "Não foi possível criar a sala."));
+      }
     } finally {
-      setCreating(false);
+      if (!signal.aborted) setCreating(false);
     }
   }
 
@@ -78,27 +89,24 @@ export function RoomsPage() {
             <p className="topbar-subtitle">Salas registradas para a sua carteira</p>
           </div>
           <div className="wallet-actions">
-            <span id="connected-wallet-pill" className="wallet-pill" title={wallet}>
-              {wallet ? shortenAddress(wallet) : "Conectando…"}
-            </span>
-            <button id="disconnect-btn" className="disconnect-btn" type="button" onClick={leave}>
+            <WalletSwitcher />
+            <Button id="disconnect-btn" variant="outline" size="sm" type="button" onClick={leave}>
               Desconectar
-            </button>
+            </Button>
           </div>
         </header>
         <section className="factory-bar" aria-label="Ações da Factory">
           <p className="factory-info">
             Total de salas encontradas: <strong id="rooms-count">{rooms.length}</strong>.
           </p>
-          <button
+          <Button
             id="create-room-btn"
-            className="create-room-btn"
             type="button"
             disabled={!wallet || creating}
             onClick={addRoom}
           >
             {creating ? "Criando sala…" : "+ Criar sala"}
-          </button>
+          </Button>
         </section>
         <p id="rooms-status" className="rooms-status" aria-live="polite">{status}</p>
         <section id="rooms-grid" className="rooms-grid" aria-label="Lista de salas do jogador">

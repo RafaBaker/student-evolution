@@ -283,34 +283,6 @@
   border-radius: 999px;
 }
 
-.shop-btn {
-  width: 100%;
-  padding: 10px 12px;
-  border: none;
-  border-radius: 8px;
-  background: #facc15;
-  color: #0f172a;
-  font-weight: 700;
-  font-size: 0.9rem;
-  cursor: pointer;
-  transition: background 0.15s ease, transform 0.1s ease, opacity 0.15s ease;
-}
-
-.shop-btn:hover:not(:disabled) {
-  background: #fde047;
-}
-
-.shop-btn:active:not(:disabled) {
-  transform: scale(0.98);
-}
-
-.shop-btn:disabled {
-  background: #334155;
-  color: #94a3b8;
-  cursor: not-allowed;
-  opacity: 0.75;
-}
-
 .shop-status {
   min-height: 1.2em;
   font-size: 0.82rem;
@@ -408,27 +380,6 @@
   display: block;
 }
 
-.swap-close-btn {
-  width: 30px;
-  height: 30px;
-  border: 1px solid #334155;
-  border-radius: 8px;
-  background: #0f172a;
-  color: #cbd5e1;
-  font-size: 1.15rem;
-  line-height: 1;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  transition: background 0.15s ease, color 0.15s ease;
-}
-
-.swap-close-btn:hover {
-  background: #334155;
-  color: #f8fafc;
-}
-
 .swap-info-box {
   background: #0f172a;
   border: 1px solid #334155;
@@ -496,23 +447,6 @@
 
 .swap-input:focus {
   outline: none;
-  border-color: #facc15;
-}
-
-.swap-max-btn {
-  padding: 0 12px;
-  border: 1px solid #475569;
-  border-radius: 8px;
-  background: #0f172a;
-  color: #facc15;
-  font-size: 0.8rem;
-  font-weight: 700;
-  cursor: pointer;
-  transition: background 0.15s ease, border-color 0.15s ease;
-}
-
-.swap-max-btn:hover {
-  background: #334155;
   border-color: #facc15;
 }
 

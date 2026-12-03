@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useNavigate } from "react-router";
+import { Button } from "@/components/ui/button";
 import { connect, roomErrorMessage } from "./room-service";
 import "./styles/login.css";
 
@@ -35,9 +36,9 @@ export function LoginPage() {
         <p className="login-desc">
           Conecte sua carteira para criar salas e acompanhar a produção de <strong>RAM</strong>.
         </p>
-        <button id="connect-wallet-btn" className="connect-btn" type="button" disabled={connecting} onClick={enter}>
+        <Button id="connect-wallet-btn" className="w-full" size="lg" type="button" disabled={connecting} onClick={enter}>
           {connecting ? "Conectando carteira…" : "Conectar Carteira"}
-        </button>
+        </Button>
         <p id="login-status" className="login-status" aria-live="polite">
           {error}
         </p>
