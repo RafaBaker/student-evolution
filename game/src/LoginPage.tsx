@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useNavigate } from "react-router";
-import { connect } from "./room-service";
+import { connect, roomErrorMessage } from "./room-service";
 import "./styles/login.css";
 
 export function LoginPage() {
@@ -15,7 +15,7 @@ export function LoginPage() {
       await connect();
       navigate("/salas");
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Não foi possível conectar a carteira.");
+      setError(roomErrorMessage(cause, "Não foi possível conectar a carteira."));
     } finally {
       setConnecting(false);
     }

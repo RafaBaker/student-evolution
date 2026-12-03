@@ -39,7 +39,7 @@ Use o mesmo nó para manter os contratos disponíveis ao frontend e a outros scr
      --network localhost --parameters ignition/parameters.example.json
    ```
 
-Mantenha o nó ligado enquanto usar os contratos. Para retomar o mesmo deploy no mesmo nó, repita o comando com o mesmo arquivo de parâmetros e o mesmo ID de deploy. Ao iniciar um nó novo, o estado da rede começa vazio. Use um novo ID de deploy, acrescentando, por exemplo, `--deployment-id local-02` ao comando. Nesse caso, os endereços serão gravados em `ignition/deployments/local-02/`.
+Mantenha o nó ligado enquanto usar os contratos. Para retomar o mesmo deploy no mesmo nó, repita o comando com o mesmo arquivo de parâmetros e o mesmo ID de deploy. Ao iniciar um nó novo, o estado da rede começa vazio. Use um novo ID de deploy, acrescentando, por exemplo, `--deployment-id local-02` ao comando. Nesse caso, o registro fica em `ignition/deployments/local-02/`. Use `VITE_DEPLOYMENT_ID=local-02` ao iniciar o jogo para selecionar esse registro.
 
 Para testar o módulo em uma rede temporária, use o comando abaixo. Os contratos ficam disponíveis durante a execução do comando.
 
@@ -75,7 +75,7 @@ npx hardhat ignition deploy ignition/modules/RamEvolution.ts \
   --network sepolia --parameters ignition/parameters.sepolia.json
 ```
 
-## 3. Endereços para o frontend
+## 3. Endereços e ABIs para o frontend
 
 O Ignition imprime os endereços e os grava em `ignition/deployments/<deployment-id>/deployed_addresses.json`. Com o ID padrão, a pasta é `chain-31337` no nó local e `chain-11155111` em Sepolia.
 
@@ -88,7 +88,9 @@ O Ignition imprime os endereços e os grava em `ignition/deployments/<deployment
 
 Para ler uma sala específica, use o endereço do clone retornado por `getClassrooms()` ou emitido em `ClassroomCreated`. Configure o frontend com os endereços da mesma rede selecionada em `VITE_NETWORK`, que aceita `hardhat` para desenvolvimento local e `sepolia` para a rede de testes.
 
-O frontend carrega a `CFactory` e o `RAMExchange` do registro padrão do Ignition para a rede selecionada. Para um deploy com ID personalizado, configure `VITE_FACTORY_ADDRESS` e `VITE_EXCHANGE_ADDRESS` com os endereços registrados para a Factory e o Exchange. A variável opcional `VITE_RPC_URL` permite usar outro RPC público. Passe as mesmas variáveis a `npm run game:build` ao gerar o site para publicação.
+`npm run game` e `npm run game:build` geram as ABIs e os endereços do jogo a partir de `deployed_addresses.json`, `journal.jsonl` e `artifacts/` no registro do Ignition. Versione esses arquivos para que o GitHub Actions possa gerar o mesmo build. A pasta `game/generated/` é criada automaticamente.
+
+Use `VITE_DEPLOYMENT_ID` para selecionar um registro com ID personalizado. Se configurar `VITE_FACTORY_ADDRESS` junto com o ID, o endereço precisa corresponder à Factory desse registro. `VITE_EXCHANGE_ADDRESS` também pode apontar para um Exchange implantado separadamente, desde que esteja registrado pelo Ignition na mesma rede e use o token da Factory. O build falha se faltar o registro ou o artefato correspondente. A variável opcional `VITE_RPC_URL` permite usar outro RPC público. Configure essas variáveis no ambiente `github-pages` se precisar delas no build do site.
 
 ### Rodar o jogo no nó local
 
@@ -106,7 +108,7 @@ VITE_NETWORK=hardhat npm run game -- --host localhost
    VITE_NETWORK=sepolia npm run game -- --host localhost
    ```
 
-   Se usou um ID personalizado, leia os endereços em `ignition/deployments/<deployment-id>/deployed_addresses.json` e passe `VITE_FACTORY_ADDRESS` e `VITE_EXCHANGE_ADDRESS` junto com `VITE_NETWORK=sepolia`.
+   Se usou um ID personalizado, passe `VITE_DEPLOYMENT_ID=<deployment-id>` junto com `VITE_NETWORK=sepolia`.
 
 2. Na MetaMask, habilite a exibição das redes de teste e selecione **Sepolia** (chain ID `11155111`). Use uma conta de jogador com Sepolia ETH para pagar o gás de criar sala, fundir, coletar, aprovar e trocar. Essa conta pode ser diferente da carteira que fez o deploy. Abra `http://localhost:3000` e clique em **Conectar Carteira**. [Como exibir redes de teste na MetaMask](https://support.metamask.com/configure/networks/how-to-view-testnets-in-metamask/)
 
@@ -166,12 +168,11 @@ Publique a V2 em paralelo com a V1. Cada sala é um clone que continua ligado à
 
 ### Manter as duas versões acessíveis no frontend
 
-O frontend atual lista salas de uma Factory por build. Primeiro, publique a V2 em um endereço de teste e mantenha o link da V1 disponível para quem já tem salas. Use os endereços registrados como `RAMEvolution#CFactory` e `RAMEvolution#RAMExchange` no novo deploy e valide o fluxo em Sepolia antes de divulgar a V2.
+O frontend atual lista salas de uma Factory por build. Primeiro, publique a V2 em um endereço de teste e mantenha o link da V1 disponível para quem já tem salas. Selecione o novo registro pelo ID do deploy e valide o fluxo em Sepolia antes de divulgar a V2.
 
 ```bash
 VITE_NETWORK=sepolia \
-VITE_FACTORY_ADDRESS=0xEnderecoDaFactoryV2 \
-VITE_EXCHANGE_ADDRESS=0xEnderecoDoExchangeV2 \
+VITE_DEPLOYMENT_ID=sepolia-v2 \
 npm run game:build
 ```
 

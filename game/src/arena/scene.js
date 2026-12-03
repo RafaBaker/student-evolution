@@ -2,6 +2,7 @@ import Phaser from "phaser";
 import studentSprites from "../../assets/player-spritesheet-4dir.png";
 import internSprites from "../../assets/intern-spritesheet-4dir.png";
 import seniorSprites from "../../assets/senior-spritesheet-4dir.png";
+import ramTokenImage from "../../assets/ram-token.png";
 import { levelName } from "./economy";
 
 const CANVAS_SIZE = 600;
@@ -16,7 +17,8 @@ const CHARACTER_SCALE = 0.5;
 const CHARACTER_IDLE_FRAME = 0;
 const MERGE_DISTANCE = 56;
 const MIN_SPAWN_SPACING = 76;
-const TOKEN_SIZE = 24;
+const TOKEN_TEXTURE_KEY = "ram-token";
+const TOKEN_DISPLAY_WIDTH = 40;
 const TOKEN_SPAWN_MIN_DISTANCE = 48;
 const TOKEN_SPAWN_MAX_DISTANCE = 76;
 const TOKEN_ARENA_PADDING = 8;
@@ -34,8 +36,6 @@ const COLORS = {
   borderHit: 0x38bdf8,
   dragTint: 0xe0f2fe,
   mergeHighlightTint: 0xfca5a5,
-  tokenFill: 0xfacc15,
-  tokenStroke: 0xfef9c3,
 };
 
 class SquareArenaScene extends Phaser.Scene {
@@ -57,6 +57,7 @@ class SquareArenaScene extends Phaser.Scene {
         frameHeight: CHARACTER_FRAME_HEIGHT,
       });
     }
+    this.load.image(TOKEN_TEXTURE_KEY, ramTokenImage);
   }
 
   create() {
@@ -74,9 +75,21 @@ class SquareArenaScene extends Phaser.Scene {
   }
 
   applyState(animate) {
-    const { roster, blockNumber, production } = this.state;
+    const { roster, blockNumber, production, purchase } = this.state;
     if (!this.pendingMerge && (this.mergeBlock === undefined || blockNumber >= this.mergeBlock)) {
-      this.reconcileRoster(roster, animate);
+      const hasNewPurchase = Boolean(
+        purchase && purchase !== this.lastPurchase && blockNumber >= purchase.blockNumber,
+      );
+      const spawned = this.reconcileRoster(roster, animate);
+      if (hasNewPurchase) {
+        this.lastPurchase = purchase;
+        const target =
+          spawned.findLast((character) => character.getData("level") === purchase.level) ??
+          this.characters.findLast((character) => character.getData("level") === purchase.level);
+        if (target) {
+          this.showFloatingText(target.x, target.y - 44, `+1 ${levelName(purchase.level)}`, "#4ade80");
+        }
+      }
     }
     if (production && production !== this.lastProduction) {
       this.lastProduction = production;
@@ -87,6 +100,7 @@ class SquareArenaScene extends Phaser.Scene {
   reconcileRoster(roster, animate) {
     const halfWidth = (CHARACTER_FRAME_WIDTH * CHARACTER_SCALE) / 2;
     const halfHeight = (CHARACTER_FRAME_HEIGHT * CHARACTER_SCALE) / 2;
+    const spawned = [];
     roster.forEach((count, index) => {
       const level = index + 1;
       const present = this.characters.filter((character) => character.getData("level") === level);
@@ -95,9 +109,12 @@ class SquareArenaScene extends Phaser.Scene {
       }
       while (present.length < count) {
         const { x, y } = this.findSpawnPosition(halfWidth, halfHeight);
-        present.push(this.createCharacter(level, x, y, animate));
+        const created = this.createCharacter(level, x, y, animate);
+        present.push(created);
+        spawned.push(created);
       }
     });
+    return spawned;
   }
 
   drawArenaBackground() {
@@ -391,11 +408,19 @@ class SquareArenaScene extends Phaser.Scene {
   showProduction(amount) {
     const character = Phaser.Utils.Array.GetRandom(this.characters);
     if (!character) return;
-    const halfToken = TOKEN_SIZE / 2;
-    const minX = ARENA_X + halfToken + TOKEN_ARENA_PADDING;
-    const maxX = ARENA_X + ARENA_SIZE - halfToken - TOKEN_ARENA_PADDING;
-    const minY = ARENA_Y + halfToken + TOKEN_ARENA_PADDING;
-    const maxY = ARENA_Y + ARENA_SIZE - halfToken - TOKEN_ARENA_PADDING;
+
+    const token = this.add
+      .image(character.x, character.y, TOKEN_TEXTURE_KEY)
+      .setDepth(10);
+    const targetScale = TOKEN_DISPLAY_WIDTH / token.width;
+    const halfTokenWidth = (token.width * targetScale) / 2;
+    const halfTokenHeight = (token.height * targetScale) / 2;
+    token.setScale(targetScale * 0.2);
+
+    const minX = ARENA_X + halfTokenWidth + TOKEN_ARENA_PADDING;
+    const maxX = ARENA_X + ARENA_SIZE - halfTokenWidth - TOKEN_ARENA_PADDING;
+    const minY = ARENA_Y + halfTokenHeight + TOKEN_ARENA_PADDING;
+    const maxY = ARENA_Y + ARENA_SIZE - halfTokenHeight - TOKEN_ARENA_PADDING;
 
     const angle = Phaser.Math.FloatBetween(0, Math.PI * 2);
     const distance = Phaser.Math.FloatBetween(
@@ -414,27 +439,15 @@ class SquareArenaScene extends Phaser.Scene {
       maxY
     );
 
-    const token = this.add
-      .rectangle(
-        character.x,
-        character.y,
-        TOKEN_SIZE,
-        TOKEN_SIZE,
-        COLORS.tokenFill
-      )
-      .setStrokeStyle(2, COLORS.tokenStroke)
-      .setDepth(10)
-      .setScale(0.2);
-
     this.tweens.add({
       targets: token,
       x: targetX,
       y: targetY,
-      scale: 1,
+      scale: targetScale,
       duration: 280,
       ease: "Back.easeOut",
       onComplete: () => {
-        this.showFloatingText(targetX, targetY - 12, `+${amount} RAM`, "#fde047");
+        this.showFloatingText(targetX, targetY - halfTokenHeight - 8, `+${amount} RAM`, "#fde047");
         this.tweens.add({
           targets: token,
           alpha: 0,

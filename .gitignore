@@ -3,6 +3,7 @@
 
 # Compilation output
 /dist
+/game/generated/
 
 # pnpm deploy output
 /bundle

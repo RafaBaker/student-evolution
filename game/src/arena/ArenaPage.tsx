@@ -5,7 +5,9 @@ import { ArenaCanvas } from "./ArenaCanvas";
 import { SwapDialog } from "./SwapDialog";
 import type { SwapFeedback } from "./SwapDialog";
 import {
+  PURCHASABLE_STUDENT_LEVEL,
   arenaActionError,
+  buyRoomStudent,
   claimRoomRewards,
   mergeRoomStudents,
   swapRoomRam,
@@ -16,7 +18,7 @@ import { formatAmount, levelName } from "./economy";
 import { useArenaState } from "./useArenaState";
 import "../styles/arena.css";
 
-type Action = "claim" | "merge" | "swap";
+type Action = "buy" | "claim" | "merge" | "swap";
 const WAITING_FOR_BLOCK = "Aguardando o próximo bloco";
 const rosterLabels = ["Estudantes", "Estagiários", "Sêniores"];
 const rosterIds = ["student-count", "intern-count", "senior-count"];
@@ -36,6 +38,7 @@ function ArenaMatch({ room, snapshot, estimate, production, error, refresh }: Ar
   const [feedback, setFeedback] = useState<{ action: Action } & SwapFeedback>();
   const [swapOpen, setSwapOpen] = useState(false);
   const [receiptBlock, setReceiptBlock] = useState(0n);
+  const [lastPurchase, setLastPurchase] = useState<{ level: number; blockNumber: bigint }>();
   const lifetime = useRef<AbortController>(undefined);
   const running = useRef(false);
 
@@ -45,10 +48,11 @@ function ArenaMatch({ room, snapshot, estimate, production, error, refresh }: Ar
     return () => controller.abort();
   }, []);
 
-  const { decimals, lastLevel } = room;
+  const { decimals, lastLevel, studentPrice } = room;
   const updating = snapshot.blockNumber < receiptBlock;
   const unavailable = Boolean(error) || updating;
   const canClaim = snapshot.pending > 0n || (usesPendingClaims && estimate > 0n);
+  const canBuyStudent = studentPrice > 0n && snapshot.balance >= studentPrice;
   const waitingForBlock = !usesPendingClaims && snapshot.pending === 0n && estimate > 0n && !error;
 
   async function run<T>(
@@ -92,6 +96,16 @@ function ArenaMatch({ room, snapshot, estimate, production, error, refresh }: Ar
       : { kind: "success", text: `${formatAmount(amount, decimals)} RAM creditados na carteira.` });
   }
 
+  function buy() {
+    void run("buy", (scope) => buyRoomStudent(room, PURCHASABLE_STUDENT_LEVEL, scope), ({ level, price, blockNumber }) => {
+      setLastPurchase({ level, blockNumber });
+      return {
+        kind: "success",
+        text: `Compra confirmada! ${levelName(level)} adicionado à sala (-${formatAmount(price, decimals)} RAM).`,
+      };
+    });
+  }
+
   const inlineFeedback = swapOpen && feedback?.action === "swap" ? undefined : feedback;
 
   return (
@@ -111,8 +125,11 @@ function ArenaMatch({ room, snapshot, estimate, production, error, refresh }: Ar
             <span className="hud-value">{formatAmount(snapshot.multiplier, 2)}×</span>
           </div>
           <div className="hud-card">
-            <span className="hud-label">RAM na carteira</span>
-            <span className="hud-value hud-value--wallet">{formatAmount(snapshot.balance, decimals)} RAM</span>
+            <span className="hud-label">Carteira</span>
+            <div className="wallet-balances">
+              <span className="hud-value hud-value--wallet">{formatAmount(snapshot.balance, decimals)} RAM</span>
+              <span className="hud-value--eth">{formatAmount(snapshot.ethBalance, 18)} ETH</span>
+            </div>
           </div>
         </section>
         <ArenaCanvas
@@ -120,6 +137,7 @@ function ArenaMatch({ room, snapshot, estimate, production, error, refresh }: Ar
           blockNumber={snapshot.blockNumber}
           lastLevel={lastLevel}
           production={production}
+          purchase={lastPurchase}
           canMerge={!busy && !unavailable && !swapOpen}
           onMerge={(level) => run("merge", (scope) => mergeRoomStudents(room, level, scope), ({ level: evolved }) => ({
             kind: "success", text: `Fusão confirmada. Evolução para ${levelName(evolved)}.`,
@@ -134,6 +152,21 @@ function ArenaMatch({ room, snapshot, estimate, production, error, refresh }: Ar
         )}
       </div>
       <aside className="shop" aria-label="Personagens e operações da sala">
+        <h2 className="shop-title">Loja</h2>
+        <div className="shop-item">
+          <div className="shop-item-header">
+            <span className="shop-item-name">{levelName(PURCHASABLE_STUDENT_LEVEL)}</span>
+            <span className="shop-price">{formatAmount(studentPrice, decimals)} RAM</span>
+          </div>
+          <button
+            type="button"
+            className="shop-btn"
+            onClick={buy}
+            disabled={Boolean(busy) || unavailable || !canBuyStudent}
+          >
+            Comprar {levelName(PURCHASABLE_STUDENT_LEVEL)} ({formatAmount(studentPrice, decimals)} RAM)
+          </button>
+        </div>
         <div className="roster">
           <span className="roster-title">Personagens na arena</span>
           {snapshot.roster.map((count, index) => (
@@ -165,6 +198,7 @@ function ArenaMatch({ room, snapshot, estimate, production, error, refresh }: Ar
         <SwapDialog
           decimals={decimals}
           balance={snapshot.balance}
+          ethBalance={snapshot.ethBalance}
           quote={"quote" in snapshot.exchange ? snapshot.exchange.quote : undefined}
           error={error || ("error" in snapshot.exchange ? snapshot.exchange.error : "")}
           busy={busy === "swap"}
@@ -172,8 +206,9 @@ function ArenaMatch({ room, snapshot, estimate, production, error, refresh }: Ar
           feedback={feedback?.action === "swap" ? feedback : undefined}
           onEdit={() => setFeedback(undefined)}
           onDismiss={() => setSwapOpen(false)}
-          onSwap={(amount) => run("swap", (scope) => swapRoomRam(room, amount, scope), (eth) => ({
-            kind: "success", text: `Você recebeu ${formatAmount(eth, 18)} ETH.`,
+          onSwap={(amount) => run("swap", (scope) => swapRoomRam(room, amount, scope), ({ ramAmount, ethAmount }) => ({
+            kind: "success",
+            text: `Troca confirmada! ${formatAmount(ramAmount, decimals)} RAM convertidos em ${formatAmount(ethAmount, 18)} ETH.`,
           }))}
         />
       ) : null}

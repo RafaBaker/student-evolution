@@ -55,6 +55,10 @@ contract CFactory {
         Classroom(classroom).mergeStudents(level);
     }
 
+    function buyStudent(address classroom, uint8 level) external onlyClassroomOwner(classroom) {
+        Classroom(classroom).buyStudent(level);
+    }
+
     function upgradeClassroom(address classroom) external onlyClassroomOwner(classroom) {
         Classroom(classroom).upgradeClassroom();
     }
