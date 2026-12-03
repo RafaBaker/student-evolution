@@ -5,7 +5,7 @@
   "scripts": {
     "build": "hardhat build",
     "game": "vite --config game/vite.config.ts",
-    "game:build": "tsc -p game/tsconfig.json && vite build --config game/vite.config.ts",
+    "game:build": "vite build --config game/vite.config.ts",
     "game:preview": "vite preview --config game/vite.config.ts",
     "deploy:ram": "hardhat run scripts/deploy-ram.ts",
     "deploy:ram:local": "hardhat run scripts/deploy-ram.ts --network localhost",

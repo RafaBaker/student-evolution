@@ -2,9 +2,12 @@ import {
   BaseError,
   createWalletClient,
   custom,
+  HttpRequestError,
   isAddressEqual,
   parseEventLogs,
+  RpcRequestError,
   SwitchChainError,
+  TimeoutError,
   type Address,
   type EIP1193Provider,
 } from "viem";
@@ -151,8 +154,22 @@ export function disconnect() {
 }
 
 export function roomErrorMessage(cause: unknown, fallback: string) {
-  if (cause instanceof BaseError) return cause.shortMessage;
-  return cause instanceof Error ? cause.message : fallback;
+  if (!(cause instanceof BaseError)) return cause instanceof Error ? cause.message : fallback;
+
+  const response = cause.walk((error) =>
+    (error instanceof HttpRequestError || error instanceof RpcRequestError) && Boolean(error.status),
+  );
+  if (response instanceof HttpRequestError || response instanceof RpcRequestError) {
+    return `${cause.shortMessage} (HTTP ${response.status})`;
+  }
+
+  const rpc = cause.walk((error) => error instanceof RpcRequestError);
+  if (rpc instanceof RpcRequestError) return `${cause.shortMessage} (RPC ${rpc.code})`;
+
+  if (cause.walk((error) => error instanceof HttpRequestError || error instanceof TimeoutError)) {
+    return `${cause.shortMessage} (sem código HTTP disponível)`;
+  }
+  return cause.shortMessage;
 }
 
 export async function listRooms(walletAddress: Address): Promise<Room[]> {

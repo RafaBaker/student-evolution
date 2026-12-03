@@ -32,6 +32,7 @@ jobs:
       - name: Gerar build para Sepolia
         env:
           VITE_NETWORK: sepolia
+          VITE_DEPLOYMENT_ID: ${{ vars.VITE_DEPLOYMENT_ID }}
           VITE_FACTORY_ADDRESS: ${{ vars.VITE_FACTORY_ADDRESS }}
           VITE_EXCHANGE_ADDRESS: ${{ vars.VITE_EXCHANGE_ADDRESS }}
           VITE_RPC_URL: ${{ vars.VITE_RPC_URL }}
